@@ -2,7 +2,9 @@ Button symbols: game-icons.net and its contributors (including Lorc and
 Delapouite), licensed CC BY 3.0, https://creativecommons.org/licenses/by/3.0/
 Recoloured and embossed.
 
-Title font: Cinzel, Copyright the Cinzel Project Authors, SIL Open Font License
-1.1. See Fonts/OFL.txt.
+Title fonts: Cinzel, Copyright the Cinzel Project Authors, and LootPact
+Asylum, made from Pirata One, Copyright Rodrigo Fuenzalida and Nicolas Massi,
+with numbers from Grenze Gotisch, Copyright the Grenze Gotisch Project Authors.
+All SIL Open Font License 1.1, see Fonts/OFL.txt.
 
 All other art and code is original to this addon.

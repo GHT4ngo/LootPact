@@ -1,3 +1,16 @@
+## 0.10.0
+
+- New name: Sanitarium Raid Council. The folder is still called LootPact, so your settings stay.
+- New asylum look, with the old one still there: click the moon button.
+- DKP is now taken as soon as an item is handed out.
+- Settings page: type in every number and save once. Choose what happens to people in DKP debt, and give extra DKP for good attendance.
+- Raid groups: missing another group's raid no longer counts against you.
+- See whether an item is best in slot, an upgrade or not an upgrade for you.
+- Performance page: damage, healing and damage taken in boss fights.
+- Addon check: see who in the raid is missing something.
+- Sounds, with a button to turn them up, down or off.
+- Shop: the fields no longer lose what you type, and the auction house price is always shown.
+
 ## 0.9.2
 
 - Best in slot: shows the raid and pre-raid lists for every class and spec if you have the addon OneForAll.

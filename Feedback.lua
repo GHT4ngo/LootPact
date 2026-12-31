@@ -70,7 +70,7 @@ end
 
 --- The report as text, for pasting somewhere else.
 function ns.ReportText(report)
-    return ("[%s] %s\n%s\n\nFrom: %s (%s)\nLootPact %s, game %s%s%s"):format(report.kind == "bug" and "Bug" or "Idea", report.place,
+    return ("[%s] %s\n%s\n\nFrom: %s (%s)\nRaid Council %s, game %s%s%s"):format(report.kind == "bug" and "Bug" or "Idea", report.place,
         report.text, report.from or ns.Me(), report.rank or "?", report.version, report.game,
         report.practice == "yes" and ", in practice mode" or "", report.error ~= "" and "\nLatest error: " .. report.error or "")
 end

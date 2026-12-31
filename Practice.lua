@@ -229,13 +229,22 @@ function ns.PretendBoss(killed)
     local fight = { name = "Practice boss", there = {}, buffs = {}, deaths = {} }
     for _, person in ipairs(ns.PretendGroup()) do
         fight.there[person.name] = true
-        fight.buffs[person.name] = { flask = math.random() < 0.85, food = math.random() < 0.9 }
+        fight.buffs[person.name] = { flask = math.random() < 0.7, elixir = math.random() < 0.85, boost = math.random() < 0.5, names = {} }
         fight.deaths[person.name] = (not killed or math.random() < 0.15) and 1 or 0
     end
-    ns.CountPull(fight, killed)
+    local record = ns.CountPull(fight, killed)
+    local HEALER = { PRIEST = true, DRUID = true, PALADIN = true }
+    local people = {}
     for _, person in ipairs(ns.PretendGroup()) do
-        ns.AddMeter(person.name, math.random(180, 420) * length, math.random(0, 25) * 100, length)
+        local heals, tank = HEALER[person.class], person.class == "WARRIOR" and math.random() < 0.4
+        people[person.name] = {
+            damage = (heals and math.random(5, 40) or math.random(180, 420)) * length,
+            healing = (heals and math.random(180, 380) or math.random(0, 15)) * length,
+            taken = (tank and math.random(250, 500) or math.random(15, 70)) * length,
+        }
+        ns.TakePotions(person.name, math.random(0, 2), not person.merc)
     end
+    ns.AddMeter(record, people, length)
     ns.Print(killed and "Boss killed." or "Wipe.")
     ns.OpenPage("LootPactRaid")
     ns.Changed()

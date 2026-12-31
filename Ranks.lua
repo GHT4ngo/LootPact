@@ -232,6 +232,18 @@ end
 
 --- History ----------------------------------------------------------------------
 
+-- What the guild's numbers are called in the log.
+local NAMES = {
+    onTime = "on time", hour = "each hour", finish = "stay to the end", kill = "boss killed", wipe = "wipe on a boss",
+    leader = "raid leader", looter = "loot leader", noShow = "didn't show up", bench = "each hour on the bench",
+    boost = "other boosts", decay = "weekly decay", cap = "most you can save",
+    history = "past raids on a roll, at most", histFull = "rolls, here every raid", histItem = "rolls, off per item won",
+    histWeeks = "weeks that count", histRaids = "raids before it starts", histBench = "a night on the bench, %",
+    herePart = "a row needs, % of each raid", regular = "DKP for regulars", regularShare = "regular from, %",
+    streak = "DKP for each raid in a row", streakMax = "raids in a row, at most",
+    debtLimit = "debt starts at", debtMinus = "debt, minus on rolls", debtCap = "loot can't take you below", debtForgive = "debt forgiven each week, %",
+}
+
 local TELL = {
     E = function(f)
         local names = (#f - 1) / 2
@@ -244,14 +256,14 @@ local TELL = {
         return (amount >= 0 and "Gave " .. amount or "Took " .. -amount) .. " DKP " .. (amount >= 0 and "to " or "from ")
             .. ns.Name(f[1]) .. (why ~= "" and ", " .. why or "")
     end,
-    A = function(f) return "Wrote down who was in " .. (f[2] ~= "" and f[2] or "the raid") end,
+    A = function(f) return "Wrote down who was in " .. (f[2] ~= "" and f[2] or "the raid") .. (f[1]:match("g%d") and ", group " .. f[1]:match("g(%d)") or "") end,
     L = function(f)
         local class, spec = f[1]:match("^(%u+)(%d)$")
         local name = ns.SPECS[class or ""] and ns.SPECS[class][tonumber(spec)] or "?"
         return "Best in slot, " .. name .. " " .. ns.ClassName(class) .. ", " .. ns.PlaceName(tonumber(f[2]))
             .. ": " .. (f[3] and f[3] ~= "" and ns.ItemName(tonumber(f[3])) .. (#f > 3 and " and " .. #f - 3 .. " more" or "") or "emptied")
     end,
-    W = function(f) return "Weekly decay, " .. f[2] .. "%" end,
+    W = function(f) return "Weekly decay, " .. f[2] .. "%" .. ((tonumber(f[3]) or 0) > 0 and ", and " .. f[3] .. "% of debts forgiven" or "") end,
     I = function(f)
         return ns.ItemName(tonumber(f[1])) .. ": " .. (f[3] ~= "0" and "sells " .. f[2] .. " for " .. f[3] or "not for sale")
             .. ", " .. (f[5] ~= "0" and "buys " .. f[4] .. " for " .. f[5] or "doesn't buy")
@@ -287,7 +299,9 @@ local TELL = {
             for _, info in ipairs(ns.GuildRanks()) do if info.rank == rank then title = info.name end end
             return title .. " now counts as " .. (ns.RANKS[tonumber(f[2])] or "?")
         end
-        return "Points: " .. (f[1]:gsub("^p:", "")) .. " is now " .. f[2]
+        if f[1] == "p:debtRule" then return "In debt: " .. (ns.DEBT_RULES[(tonumber(f[2]) or 0) + 1] or { "?" })[1]:lower() end
+        local key = f[1]:gsub("^p:", "")
+        return "Setting: " .. (NAMES[key] or key) .. " is now " .. f[2]
     end,
 }
 

@@ -4,7 +4,7 @@ local _, ns = ...
 
 local ROWS, LEFT, WIDTH = 7, 724, 574
 local window, sheet, rows, offset = nil, nil, {}, 0
-local lines, dials = {}, {}
+local lines = {}
 
 local RULES = {
     { "dice", "Everyone rolls in the open", function() return "Guild and mercs all use the game's own /roll. Everybody sees every number." end },
@@ -12,46 +12,16 @@ local RULES = {
     { "bag", "Winning makes the next one harder", function(rules) return "Each item you win tonight takes " .. rules.penalty .. " off your later rolls. The same for everyone. Off spec wins are free." end },
     { "roster", "Past raids", function(rules) return (rules.history or 0) == 0 and "Only tonight counts."
         or "Guild members: up to +" .. rules.history .. " if you raid a lot and win little, up to -" .. rules.history .. " the other way. Mercs stay on 0." end },
-    { "award", "The price", function() return "Guild members pay DKP for what they win. Mercs pay nothing. DKP never decides who wins." end },
+    { "skull", "In debt", function(rules) return ns.DebtLine(rules) or "Going below zero doesn't change your rolls. Mercs have no DKP." end },
+    { "award", "The price", function() return "Guild members pay DKP the moment they get an item. Mercs pay nothing. DKP never decides who wins." end },
     { "seal", "Kept by the guild", function(rules) return rules.reserved ~= "" and rules.reserved .. "." or "Nothing." end },
 }
-
---- A number with minus and plus, for the one leading.
-local function Dial(parent, x, label, key, step, low, high, suffix)
-    local text = ns.Text(parent, 15, ns.INK)
-    text:SetPoint("BOTTOMLEFT", x, 74)
-    text:SetText(label)
-    local box = CreateFrame("Frame", nil, parent)
-    box:SetSize(66, 28)
-    box:SetPoint("BOTTOMLEFT", x + 32, 40)
-    ns.Fill(box, "BACKGROUND", 0.03, 0.02, 0.03):SetAllPoints()
-    ns.Border(box, 1, 0.43, 0.32, 0.15)
-    local value = ns.Text(box, 17)
-    value:SetPoint("CENTER")
-    for side, sign in ipairs({ -1, 1 }) do
-        local button = CreateFrame("Button", nil, parent)
-        button:SetSize(28, 28)
-        button:SetPoint("BOTTOMLEFT", side == 1 and x or x + 102, 40)
-        ns.Fill(button, "BACKGROUND", 0.52, 0.12, 0.08):SetAllPoints()
-        ns.Border(button, 1, 0.69, 0.48, 0.17)
-        local mark = ns.Text(button, 20, { 1, 0.88, 0.54 })
-        mark:SetPoint("CENTER")
-        mark:SetText(sign < 0 and "-" or "+")
-        button:SetScript("OnClick", function()
-            if not ns.IsLeader() or not ns.Need("loot") then return end
-            ns.db[key] = math.max(low, math.min(high, ns.db[key] + step * sign))
-            ns.Changed()
-        end)
-    end
-    table.insert(dials, function() value:SetText(ns.db[key] .. (suffix or "")) end)
-end
 
 local function Draw()
     if not window:IsShown() then return end
     local rules, leading = ns.Rules(), ns.IsLeader() and ns.Can("loot")
     for index, line in ipairs(lines) do line:SetText(RULES[index][3](rules)) end
-    for _, update in ipairs(dials) do update() end
-    window.dials:SetShown(leading)
+    window.change:SetShown(leading)
     window.from:SetText(leading and "" or ns.offer and "Sent by " .. ns.offer.from or "Waiting for the loot leader to send tonight's rules.")
 
     local group, accepted = ns.Group(), 0
@@ -99,7 +69,7 @@ function ns.CreatePactWindow()
     heading:SetPoint("TOP", 0, -36)
     heading:SetText("Tonight's loot rules")
     for index, rule in ipairs(RULES) do
-        local y = -76 - (index - 1) * 77
+        local y = -72 - (index - 1) * 72
         ns.Symbol(sheet, rule[1], 44):SetPoint("TOPLEFT", 40, y)
         local title = ns.Text(sheet, 18, ns.RED_INK, true)
         title:SetPoint("TOPLEFT", 102, y)
@@ -110,12 +80,10 @@ function ns.CreatePactWindow()
         lines[index]:SetJustifyH("LEFT")
     end
     window.from = ns.Text(sheet, 16, ns.INK)
-    window.from:SetPoint("BOTTOM", 0, 56)
-    window.dials = CreateFrame("Frame", nil, sheet)
-    window.dials:SetAllPoints()
-    Dial(window.dials, 62, "Off per item", "penalty", 5, 0, 50)
-    Dial(window.dials, 252, "Seconds to roll", "seconds", 5, 10, 90)
-    Dial(window.dials, 442, "All prices", "priceScale", 10, 10, 300, "%")
+    window.from:SetPoint("BOTTOM", 0, 48)
+    window.change = ns.Button(sheet, 260, "Change the rules", nil, function() ns.OpenSettings("loot") end)
+    window.change:Style(true, false, true)
+    window.change:SetPoint("BOTTOM", 0, 26)
 
     local title = ns.Text(window, 21, ns.GOLD, true)
     title:SetPoint("TOPLEFT", LEFT, -128)

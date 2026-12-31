@@ -267,7 +267,7 @@ end
 --- How to get the new version, with the address ready to copy.
 function ns.ShowUpdate()
     if not ns.HOME then return ns.TellVersion() end
-    paper.Open("Please update LootPact", "Version " .. ns.newest .. " is out and you have " .. ns.VERSION
+    paper.Open("Please update " .. ns.TITLE, "Version " .. ns.newest .. " is out and you have " .. ns.VERSION
         .. ". Press Ctrl+C to copy the address, and open it in your web browser. Restart the game afterwards.", ns.HOME)
 end
 
@@ -359,7 +359,7 @@ function ns.CreateListsWindow()
     BuildSheet()
     BuildPaper()
     window:SetScript("OnShow", Draw)
-    window:SetScript("OnHide", function() paper:Hide() end)
+    window:HookScript("OnHide", function() paper:Hide() end)
     ns.Watch(Draw)
     ns.On("GET_ITEM_INFO_RECEIVED", Draw)
     ns.On("PLAYER_EQUIPMENT_CHANGED", Draw)

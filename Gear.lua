@@ -67,6 +67,11 @@ function ns.WantGear(name)
         local items = {}
         for index, link in ipairs(worn) do items[index] = link:match("item[%-?%d:]+") end
         ns.Send("GEAR", round.id, unpack(items))
+        local mine = ns.CompareWithMine(round.link)
+        if mine and mine.gain then
+            round.gain[name] = mine.gain
+            ns.Send("GAIN", round.id, mine.gain)
+        end
     elseif round.leader == ns.Me() and not ns.users[name] then
         table.insert(waiting, name)
     end

@@ -25,7 +25,7 @@ function ns.WinCounts()
 end
 
 function ns.Standing()
-    return ns.Rank(ns.round.rolls, ns.round.counts, ns.round.penalty, ns.round.history)
+    return ns.Rank(ns.round.rolls, ns.round.counts, ns.round.penalty, ns.round.history, ns.round.debt)
 end
 
 function ns.TimeLeft()
@@ -59,12 +59,51 @@ end
 --- Rounds -----------------------------------------------------------------
 
 local function OpenRound(round)
-    round.rolls, round.passed, round.gear = {}, {}, {}
+    round.rolls, round.passed, round.gear, round.gain = {}, {}, {}, {}
     round.ends = GetTime() + round.seconds
     round.state = "rolling"
     ns.round = round
+    ns.Sound("bell")
     ns.ShowLootWindow()
     ns.Changed()
+end
+
+--- Who in the group is in debt or can't afford this item, for ns.Rank.
+local function DebtFor(price)
+    local rules = ns.MyRules()
+    local debt = { rule = rules.debtRule, minus = rules.debtMinus, who = {} }
+    if rules.debtRule == 0 and rules.debtCap == 0 then return debt end
+    for _, person in ipairs(ns.Group()) do
+        if not person.merc then
+            local balance = ns.Balance(person.name)
+            local code = (rules.debtRule > 0 and balance < rules.debtLimit) and 1 or 0
+            if rules.debtCap < 0 then
+                if balance - price < rules.debtCap then code = code + 2 end
+                if balance - ns.PriceFor(price, 3) < rules.debtCap then code = code + 4 end
+            end
+            if code > 0 then debt.who[person.name] = code end
+        end
+    end
+    return debt
+end
+
+--- Send { [name] = number } as "name=1,name=2", in as many messages as it takes.
+local function SendList(kind, list, ...)
+    local part = ""
+    local extra = { ... }
+    local function Send() ns.Send(kind, roundNumber, part, unpack(extra)) end
+    for name, number in pairs(list) do
+        local text = name .. "=" .. number
+        if #part + #text > 200 then
+            Send()
+            part = ""
+        end
+        part = part .. (part ~= "" and "," or "") .. text
+    end
+    if part ~= "" then Send() end
+end
+local function ReadList(text, into)
+    for name, number in (text or ""):gmatch("([^,=]+)=(%-?%d+)") do into[name] = tonumber(number) end
 end
 
 --- Leader: open rolling for the first item waiting.
@@ -81,22 +120,15 @@ function ns.StartRound()
         if count > 0 then ns.Send("WON", roundNumber, name, count) end
     end
     -- What past raids are worth on this roll, several names in each message.
-    local history, part = ns.HistoryForGroup(), ""
-    for name, mod in pairs(history) do
-        local text = name .. "=" .. mod
-        if #part + #text > 200 then
-            ns.Send("PAST", roundNumber, part)
-            part = ""
-        end
-        part = part .. (part ~= "" and "," or "") .. text
-    end
-    if part ~= "" then ns.Send("PAST", roundNumber, part) end
+    local history, debt = ns.HistoryForGroup(), DebtFor(price)
+    SendList("PAST", history)
+    SendList("DEBT", debt.who, debt.rule, debt.minus)
     local headline, how = ns.StartLines(item.link, ns.db.seconds)
     ns.Say(headline, true)
     ns.Say(how)
     OpenRound({
         id = roundNumber, leader = ns.Me(), link = item.link, price = price, slot = item.slot,
-        seconds = ns.db.seconds, penalty = ns.db.penalty, counts = counts, history = history, waiting = #ns.loot,
+        seconds = ns.db.seconds, penalty = ns.db.penalty, counts = counts, history = history, debt = debt, waiting = #ns.loot,
     })
     ns.StartPretending()
 end
@@ -113,6 +145,7 @@ end
 function ns.Choose(tier)
     if not ns.CanRoll() then return end
     local max = ns.CHOICES[ns.round.tied and 1 or tier].max
+    ns.Sound("dice")
     -- Practising in a real group: don't bother the others with your roll.
     if ns.testing and IsInGroup() then return ns.TakeRoll(ns.Me(), math.random(1, max), 1, max) end
     RandomRoll(1, max)
@@ -198,12 +231,37 @@ end
 
 --- Awarding ---------------------------------------------------------------
 
-local function RecordWin(name, link, tier, price)
+--- Leader: take the DKP right away. Returns true if it's paid. Mercs pay nothing.
+--- If your rank can't change DKP, the one running the raid takes it on approval.
+local function Charge(name, link, tier, price)
+    local person = ns.Member(name)
+    if person and person.merc then return false end
+    if not (ns.Can("dkp") or ns.Can("raid")) then
+        local raid = ns.Store().raid
+        if not raid or raid.state ~= "running" then
+            ns.Print("Your rank can't change DKP, so nothing was taken from " .. name .. ". An officer can do it on the guild page.")
+        end
+        return false
+    end
+    ns.ApplyDecay()
+    -- With a cap, loot never takes anyone further down than that.
+    local cap = ns.MyRules().debtCap
+    if cap < 0 then price = math.max(0, math.min(price, ns.Balance(name) - cap)) end
+    if not ns.Write("D", ns.Full(name), -price, "Loot " .. (link:match("item:%d+") or ""), tier) then
+        ns.Print("The DKP couldn't be taken from " .. name .. ". The game hasn't loaded your guild yet.")
+        return false
+    end
+    ns.Print(name .. " paid " .. price .. " DKP and has " .. ns.Balance(name) .. " left.")
+    return true
+end
+
+local function RecordWin(name, link, tier, price, paid)
+    ns.Sound("stamp")
     local wins = ns.testing and ns.testWins or ns.db.wins
     wins[name] = wins[name] or {}
     table.insert(wins[name], { item = link, tier = tier, price = price, time = time() })
     if not ns.testing then ns.db.lastWin = time() end
-    ns.LogLoot(name, link, tier, price)
+    ns.LogLoot(name, link, tier, price, paid)
 end
 
 --- Hand the item over through master loot. Returns false if that isn't possible
@@ -227,9 +285,10 @@ function ns.Award(name)
     local entry = round.rolls[name]
     if not entry then return end
     local price = ns.PriceFor(round.price, entry.tier)
-    RecordWin(name, round.link, entry.tier, price)
+    local paid = Charge(name, round.link, entry.tier, price)
+    RecordWin(name, round.link, entry.tier, price, paid)
     round.state, round.winner = "done", name
-    ns.Send("AWARD", round.id, name, entry.tier, price)
+    ns.Send("AWARD", round.id, name, entry.tier, price, paid and 1 or 0)
     ns.Say("{rt1} " .. name .. " wins " .. round.link .. "! {rt1}", true)
     if not ns.testing and name ~= ns.Me() and not GiveFromCorpse(round, name) then
         ns.Print("Trade " .. round.link .. " to " .. name .. ". It couldn't be given from the corpse.")
@@ -272,7 +331,7 @@ function ns.StartRolls()
         local round = {
             id = tonumber(id), leader = sender, link = itemString, price = tonumber(price) or 0,
             seconds = tonumber(seconds) or 30, penalty = tonumber(penalty) or 0,
-            waiting = tonumber(waiting) or 1, counts = {}, history = {},
+            waiting = tonumber(waiting) or 1, counts = {}, history = {}, debt = { rule = 0, minus = 0, who = {} },
         }
         OpenRound(round)
         Item:CreateFromItemLink(itemString):ContinueOnItemLoad(function()
@@ -285,7 +344,13 @@ function ns.StartRolls()
     end)
     ns.Receive("PAST", function(sender, id, list)
         if not FromLeader(sender, id) then return end
-        for name, mod in (list or ""):gmatch("([^,=]+)=(%-?%d+)") do ns.round.history[name] = tonumber(mod) end
+        ReadList(list, ns.round.history)
+        ns.Changed()
+    end)
+    ns.Receive("DEBT", function(sender, id, list, rule, minus)
+        if not FromLeader(sender, id) then return end
+        ns.round.debt.rule, ns.round.debt.minus = tonumber(rule) or 0, tonumber(minus) or 0
+        ReadList(list, ns.round.debt.who)
         ns.Changed()
     end)
     ns.Receive("PASS", function(sender, id)
@@ -306,9 +371,9 @@ function ns.StartRolls()
     ns.Receive("CLOSE", function(sender, id)
         if FromLeader(sender, id) then ns.round.state = "closed" ns.Changed() end
     end)
-    ns.Receive("AWARD", function(sender, id, name, tier, price)
+    ns.Receive("AWARD", function(sender, id, name, tier, price, paid)
         if not FromLeader(sender, id) then return end
-        RecordWin(name, ns.round.link, tonumber(tier) or 1, tonumber(price) or 0)
+        RecordWin(name, ns.round.link, tonumber(tier) or 1, tonumber(price) or 0, paid == "1")
         ns.round.state, ns.round.winner = "done", name
         ns.Changed()
     end)

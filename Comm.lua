@@ -25,7 +25,7 @@ end
 
 function ns.TellVersion()
     if not ns.newest then return ns.Print("You have version " .. ns.VERSION .. ". Nobody here has a newer one.") end
-    ns.Print("|cffff7a5cPlease update LootPact.|r Version " .. ns.newest .. " is out and you have " .. ns.VERSION .. ". "
+    ns.Print("|cffff7a5cPlease update " .. ns.TITLE .. ".|r Version " .. ns.newest .. " is out and you have " .. ns.VERSION .. ". "
         .. (ns.HOME and "Get it from " .. ns.HOME or "Ask your guild for the new one."))
 end
 
@@ -110,14 +110,16 @@ function ns.StartComm()
         if queue[1] then SendNext() end
     end)
 
-    ns.Receive("HELLO", function(sender, version)
+    ns.Receive("HELLO", function(sender, version, helpers)
         ns.users[sender] = version
+        ns.NoteHelpers(sender, helpers)
         ns.NoteVersion(version)
-        ns.Send("HERE", ns.VERSION)
+        ns.Send("HERE", ns.VERSION, ns.HelperCode())
         ns.Changed()
     end)
-    ns.Receive("HERE", function(sender, version)
+    ns.Receive("HERE", function(sender, version, helpers)
         ns.users[sender] = version
+        ns.NoteHelpers(sender, helpers)
         ns.NoteVersion(version)
         ns.Changed()
     end)
@@ -125,8 +127,8 @@ function ns.StartComm()
     local wasGrouped = false
     local function Greet()
         local grouped = IsInGroup()
-        if grouped and not wasGrouped then ns.Send("HELLO", ns.VERSION) end
-        if not grouped then ns.users = {} end
+        if grouped and not wasGrouped then ns.Send("HELLO", ns.VERSION, ns.HelperCode()) end
+        if not grouped then ns.users, ns.helpers = {}, {} end
         wasGrouped = grouped
         ns.Changed()
     end

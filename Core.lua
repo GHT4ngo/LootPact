@@ -2,8 +2,9 @@
 
 local ADDON, ns = ...
 
-ns.VERSION = "0.9.2"
-ns.HOME = "https://github.com/GHT4ngo/LootPact/releases"    -- where to download LootPact
+ns.VERSION = "0.10.0"
+ns.TITLE = "Sanitarium Raid Council"     -- the folder and saved settings are still called LootPact
+ns.HOME = "https://github.com/GHT4ngo/LootPact/releases"    -- where to download it
 ns.ART = "Interface\\AddOns\\LootPact\\Art\\"
 ns.FONT = "Interface\\AddOns\\LootPact\\Fonts\\Cinzel-ExtraBold.ttf"
 
@@ -21,9 +22,12 @@ ns.defaults = {
     points = {},        -- weights; see POINT_DEFAULTS
     feedback = {},      -- reports received, on the developer's computer
     reports = {},       -- your own reports that are waiting to be sent
+    mySpec = {},        -- [character] = the spec the loot page compares for, if you chose one
     spec = {},          -- [character] = the spec last looked at on the lists page
     authors = {},       -- [character] = the name of their list in the book
     scale = 0.72,
+    sound = 1,          -- 0 off, 1 quiet, 2 medium, 3 loud
+    theme = "asylum",   -- or "classic", see Theme.lua
     minimap = { angle = 200 },  -- where the button sits, and whether it is hidden
 }
 
@@ -99,7 +103,7 @@ end
 function ns.First(name) return name:match("^%S+") or name end
 
 function ns.Print(text)
-    print("|cffffd100LootPact:|r " .. text)
+    print("|cffffd100Raid Council:|r " .. text)
 end
 
 local handlers = {}
@@ -199,14 +203,19 @@ end
 
 ns.On("PLAYER_LOGIN", function()
     LoadSettings()
+    ns.StartTheme()
     ns.StartComm()
     ns.StartGuild()
     ns.StartRolls()
     ns.StartPact()
     ns.StartGear()
+    ns.StartUpgrade()
     ns.StartRaidLog()
+    ns.StartPrep()
+    ns.StartMeter()
     ns.StartShop()
     ns.StartFeedback()
+    ns.StartAddons()
     ns.CreateLootWindow()
     ns.CreatePactWindow()
     ns.CreateRaidWindow()
@@ -223,6 +232,7 @@ end)
 local HELP = {
     "/pact  -  the rules and who has accepted them",
     "/pact loot  -  the loot window",
+    "/pact addons  -  who has the addons that make everything work",
     "/pact raid  -  start, end and approve a raid night",
     "/pact roster  -  everyone's DKP, attendance and loot",
     "/pact bis  -  the best in slot lists",
@@ -230,18 +240,20 @@ local HELP = {
     "/pact shop [item link]  -  officers: add or change an item",
     "/pact give Name 50 why  -  officers: give DKP, or take it with -50",
     "/pact admin  -  give people ranks and choose what each rank may do",
-    "/pact points  -  what everything is worth",
+    "/pact settings  -  loot rules, DKP debt and what everything is worth",
     "/pact add [item link]  -  put an item up for rolling",
     "/pact price [item link] 150  -  set your own price (0 removes it)",
     "/pact keep Recipes and materials  -  what the guild keeps, shown in the rules",
     "/pact minimap  -  show or hide the button on the minimap",
+    "/pact theme  -  switch between the asylum look and the classic one",
+    "/pact effects  -  turn fog, lightning and other movement on or off",
     "/pact version  -  which version you have, and whether there is a newer one",
     "/pact new  -  start a new raid: forgets tonight's wins",
     "/pact test  -  try it alone with pretend raiders; nothing is sent or saved",
     "/pact dev  -  show or hide the test tools",
 }
 
-SLASH_LOOTPACT1, SLASH_LOOTPACT2 = "/pact", "/lootpact"
+SLASH_LOOTPACT1, SLASH_LOOTPACT2, SLASH_LOOTPACT3 = "/pact", "/lootpact", "/council"
 SlashCmdList.LOOTPACT = function(text)
     local command, rest = text:match("^(%S*)%s*(.-)%s*$")
     command = command:lower()
@@ -249,6 +261,8 @@ SlashCmdList.LOOTPACT = function(text)
         ns.TogglePage("LootPactRules")
     elseif command == "loot" then
         ns.TogglePage("LootPactLoot")
+    elseif command == "addons" then
+        ns.OpenAddons()
     elseif command == "raid" then
         ns.TogglePage("LootPactRaid")
     elseif command == "shop" then
@@ -259,6 +273,10 @@ SlashCmdList.LOOTPACT = function(text)
         ns.TogglePage("LootPactLists")
     elseif command == "minimap" then
         ns.ToggleMinimapButton()
+    elseif command == "theme" then
+        ns.AskTheme()
+    elseif command == "effects" then
+        ns.ToggleEffects()
     elseif command == "version" then
         if rest == "test" then ns.NoteVersion("99.0.0", true) else ns.TellVersion() end
     elseif command == "give" then
@@ -272,7 +290,7 @@ SlashCmdList.LOOTPACT = function(text)
         end
     elseif command == "admin" then
         if ns.Need("admin") then ns.TogglePage("LootPactAdmin") end
-    elseif command == "points" then
+    elseif command == "points" or command == "settings" then
         ns.TogglePage("LootPactPoints")
     elseif command == "add" and rest:find("item:") then
         if not ns.IsLeader() then ns.Print("Only the one handing out loot can add items.") elseif ns.Need("loot") then ns.AddItem(rest) end

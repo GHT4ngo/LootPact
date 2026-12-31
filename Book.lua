@@ -60,8 +60,11 @@ local APPLY = {
     -- Who was in a raid: when it started, where, then name and presence in turn.
     -- Presence is percent of the night, b for the bench, n for a no-show.
     A = function(state, _, key, zone, ...)
-        local at, list = tonumber(key) or 0, { ... }
-        state.raids[key] = state.raids[key] or { at = at, zone = zone, here = {} }
+        -- "1798730000", or "1798730000g2" for a raid of group 2 alone.
+        local at, group = key:match("^(%d+)g?(%d*)")
+        at = tonumber(at) or 0
+        local list = { ... }
+        state.raids[key] = state.raids[key] or { at = at, group = tonumber(group), zone = zone, here = {} }
         for index = 1, #list, 2 do
             local name = list[index]
             state.raids[key].here[name] = list[index + 1]
@@ -79,12 +82,13 @@ local APPLY = {
         state.lists[spec] = state.lists[spec] or {}
         state.lists[spec][tonumber(place) or 0] = items
     end,
-    -- Weekly decay: week number, percent. The same week only counts once.
-    W = function(state, _, week, percent)
+    -- Weekly decay: week number, percent, and how much debt is forgiven. The same
+    -- week only counts once.
+    W = function(state, _, week, percent, forgive)
         if tonumber(week) ~= state.weeks + 1 then return end
         state.weeks = state.weeks + 1
         for name, balance in pairs(state.balances) do
-            state.balances[name] = ns.Decay(balance, tonumber(percent) or 0, 1)
+            state.balances[name] = balance < 0 and -ns.Decay(-balance, tonumber(forgive) or 0, 1) or ns.Decay(balance, tonumber(percent) or 0, 1)
         end
     end,
     -- Shop item: id, sells how many, for what, buys how many, for what, until when.
@@ -300,6 +304,6 @@ function ns.ApplyDecay()
     local state = ns.State()
     if not state.anchor or not ns.Can("raid") then return 0 end
     local due = math.floor((ns.Now() - state.anchor) / WEEK) - state.weeks
-    for _ = 1, due do ns.Write("W", ns.State().weeks + 1, ns.Weights().decay) end
+    for _ = 1, due do ns.Write("W", ns.State().weeks + 1, ns.Weights().decay, ns.Weights().debtForgive) end
     return math.max(0, due)
 end

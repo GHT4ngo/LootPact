@@ -76,7 +76,7 @@ local function CreateForm()
     note:SetPoint("TOPLEFT", 30, -346)
     note:SetWidth(400)
     note:SetJustifyH("LEFT")
-    note:SetText("Your name, rank, addon version and the latest LootPact error are sent along.")
+    note:SetText("Your name, rank, addon version and the latest error are sent along.")
 
     form.send = ns.Button(form, 180, "Send", "scroll", function()
         ns.SendReport(Report())

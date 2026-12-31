@@ -80,15 +80,16 @@ end
 local function Ask(id, ...)
     if ns.testing or ns.Can("orders") then
         local why = ns.Answer(ns.Me(), id, ...)
-        if why then ns.Print(why .. ".") end
+        if why then ns.Print(why .. ".") else ns.Sound("coins") end
         return why == nil
     end
     local book = ns.RealBook()
     if not book then return false end
     book.outbox[id] = { ... }
     ns.SendGuild("ASK", id, ...)
+    ns.Sound("coins")
     if ns.OfficersOnline() == 0 then
-        ns.Print("No officer with LootPact is online. Your request is sent when one logs in.")
+        ns.Print("No officer with this addon is online. Your request is sent when one logs in.")
     end
     ns.Changed()
     return true
@@ -126,7 +127,10 @@ end
 --- Officers: handling orders and goods -------------------------------------------
 
 function ns.FinishOrder(order)
-    if order.state == "waiting" then ns.Write("C", order.id) end
+    if order.state == "waiting" then
+        ns.Sound("coins")
+        ns.Write("C", order.id)
+    end
     ns.ScanSoon()
 end
 function ns.RefuseOrder(order)

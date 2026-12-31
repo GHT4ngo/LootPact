@@ -36,9 +36,9 @@ function ns.CalculatePrice(level, quality, slot, scale)
 end
 
 --- Off spec wins are cheap: the item would otherwise be thrown away.
-function ns.PriceFor(price, tier)
+function ns.PriceFor(price, tier, percent)
     if tier ~= 3 then return price end
-    return math.max(5, math.floor(price * ns.db.offspecPercent / 500 + 0.5) * 5)
+    return math.max(5, math.floor(price * (percent or ns.db.offspecPercent) / 500 + 0.5) * 5)
 end
 
 --- Winning ----------------------------------------------------------------
@@ -64,18 +64,28 @@ end
 --- `counts` is { [name] = items won tonight }, `history` what the guild's past
 --- raids do to each roll. Better choice first, then the highest total. A reroll
 --- only separates people who were level.
-function ns.Rank(rolls, counts, penalty, history)
+--- `debt` is { rule, minus, who = { [name] = code } }. In the code, 1 means in
+--- debt, 2 that a main spec win would break the cap, and 4 the same for off spec.
+function ns.Rank(rolls, counts, penalty, history, debt)
     local list = {}
     for name, entry in pairs(rolls) do
         local past, lost = history and history[name] or 0, (counts[name] or 0) * penalty
-        local change = past - lost
+        local code = debt and debt.who[name] or 0
+        local owes = code % 2 == 1 and debt.rule or 0
+        local minus = owes == 1 and debt.minus or 0
+        local change = past - lost - minus
+        -- `order` is the bracket they end up in. It can be worse than their choice.
+        local order = entry.tier
+        if owes == 2 then order = order + 0.5 elseif owes == 3 then order = 3 elseif owes == 4 then order = 4 end
+        local broke = math.floor(code / (entry.tier == 3 and 4 or 2)) % 2 == 1
+        if broke then order = 5 end
         table.insert(list, {
             name = name, tier = entry.tier, roll = entry.roll, change = change,
-            history = past, lost = lost, total = entry.roll + change, again = entry.again or 0, won = counts[name] or 0,
+            history = past, lost = lost, minus = minus, owes = owes, broke = broke, order = order, total = entry.roll + change, again = entry.again or 0, won = counts[name] or 0,
         })
     end
     table.sort(list, function(a, b)
-        if a.tier ~= b.tier then return a.tier < b.tier end
+        if a.order ~= b.order then return a.order < b.order end
         if a.total ~= b.total then return a.total > b.total end
         if a.again ~= b.again then return a.again > b.again end
         return a.name < b.name
@@ -87,7 +97,7 @@ end
 function ns.FindTie(standing)
     local first, tied = standing[1], {}
     for _, entry in ipairs(standing) do
-        if entry.tier == first.tier and entry.total == first.total and entry.again == first.again then
+        if entry.order == first.order and entry.total == first.total and entry.again == first.again then
             table.insert(tied, entry.name)
         end
     end
@@ -115,7 +125,19 @@ function ns.RuleLines(rules)
         table.insert(lines, 5, "{rt3} Past raids, guild members only: up to +" .. rules.history .. " if you raid a lot and win little, up to -"
             .. rules.history .. " the other way. Mercs stay on 0.")
     end
+    local text = ns.DebtLine(rules)
+    if text then table.insert(lines, #lines, "{rt3} " .. text) end
     return lines
+end
+
+--- The debt rule in one sentence, or nil when there isn't one.
+function ns.DebtLine(rules)
+    local rule = rules.debtRule or 0
+    local what = ({ rules.debtMinus and "-" .. rules.debtMinus .. " on every roll", "last among those who made the same choice",
+        "every roll counts as off spec", "you only win what nobody else rolled for" })[rule]
+    local text = what and "Guild members below " .. rules.debtLimit .. " DKP: " .. what .. "." or ""
+    if (rules.debtCap or 0) < 0 then text = text .. (what and " " or "") .. "Items that would take you below " .. rules.debtCap .. " go to others first." end
+    return text ~= "" and text .. " Mercs have no DKP." or nil
 end
 
 function ns.StartLines(link, seconds)
@@ -131,10 +153,11 @@ function ns.ResultLines(link, standing)
         local sum = tostring(entry.roll)
         if entry.history ~= 0 then sum = sum .. (entry.history > 0 and " + " or " - ") .. math.abs(entry.history) .. " history" end
         if entry.lost ~= 0 then sum = sum .. " - " .. entry.lost end
-        if entry.history ~= 0 or entry.lost ~= 0 then sum = sum .. " = " .. entry.total end
+        if entry.minus ~= 0 then sum = sum .. " - " .. entry.minus .. " debt" end
+        if entry.history ~= 0 or entry.lost ~= 0 or entry.minus ~= 0 then sum = sum .. " = " .. entry.total end
         local again = entry.again > 0 and ", reroll " .. entry.again % 101 or ""
         table.insert(lines, index .. ". " .. entry.name .. ": " .. sum .. again
-            .. " (" .. ns.CHOICES[entry.tier].name:lower() .. ")")
+            .. " (" .. ns.CHOICES[entry.tier].name:lower() .. (entry.broke and ", can't afford it" or entry.owes >= 2 and ", in debt" or "") .. ")")
     end
     return lines
 end

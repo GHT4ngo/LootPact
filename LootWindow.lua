@@ -20,34 +20,58 @@ end
 
 local function BuildItem()
     local sheet = ns.Parchment(window)
-    item.icon = ns.ItemIcon(sheet, 116)
-    item.icon:SetPoint("TOP", 0, -32)
+    item.icon = ns.ItemIcon(sheet, 112)
+    item.icon:SetPoint("TOP", 0, -30)
+    item.Halo = ns.Halo(sheet, item.icon, 250)
+    item.Stamp = ns.Stamp(sheet, 6, -462)
     item.name = ns.Text(sheet, 22, ns.INK, true)
-    item.name:SetPoint("TOP", 0, -162)
+    item.name:SetPoint("TOP", 0, -154)
     item.name:SetWidth(330)
     item.kind = ns.Text(sheet, 17, ns.INK)
     item.kind:SetPoint("TOP", item.name, "BOTTOM", 0, -6)
 
+    -- Is it good for you? Click it to compare for another spec.
+    local verdict = CreateFrame("Button", nil, sheet)
+    verdict:SetSize(330, 62)
+    verdict:SetPoint("TOP", 0, -222)
+    verdict.back = ns.Fill(verdict, "BACKGROUND", 1, 1, 1)
+    verdict.back:SetAllPoints()
+    verdict.big = ns.Text(verdict, 22, { 1, 1, 1 }, true)
+    verdict.big:SetPoint("TOP", 0, -8)
+    verdict.small = ns.Text(verdict, 14, { 1, 1, 1 })
+    verdict.small:SetPoint("BOTTOM", 0, 8)
+    verdict:SetScript("OnClick", function() ns.NextSpec() end)
+    verdict:SetScript("OnEnter", function(self)
+        local class, spec = ns.MySpec()
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Compared for " .. (spec and ns.SPECS[class][spec] .. " " or "") .. ns.ClassName(class))
+        GameTooltip:AddLine("This adds up what each stat is worth to your spec. Special effects like \"chance on hit\" aren't counted.", 1, 1, 1, true)
+        GameTooltip:AddLine("Click to change spec", 0.6, 0.6, 0.6)
+        GameTooltip:Show()
+    end)
+    verdict:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    item.verdict = verdict
+
     local heading = ns.Text(sheet, 19, ns.RED_INK, true)
-    heading:SetPoint("TOPLEFT", 32, -262)
+    heading:SetPoint("TOPLEFT", 32, -294)
     heading:SetText("You wear now")
     item.worn = {}
     for index = 1, 2 do
-        local icon = ns.ItemIcon(sheet, 48)
-        icon:SetPoint("TOPLEFT", 32, -294 - (index - 1) * 56)
-        icon.text = ns.Text(sheet, 16, ns.INK)
+        local icon = ns.ItemIcon(sheet, 42)
+        icon:SetPoint("TOPLEFT", 32, -322 - (index - 1) * 48)
+        icon.text = ns.Text(sheet, 15, ns.INK)
         icon.text:SetPoint("LEFT", icon, "RIGHT", 12, 0)
         icon.text:SetWidth(270)
         icon.text:SetJustifyH("LEFT")
         item.worn[index] = icon
     end
     item.nothing = ns.Text(sheet, 16, ns.INK)
-    item.nothing:SetPoint("TOPLEFT", 32, -300)
+    item.nothing:SetPoint("TOPLEFT", 32, -328)
     item.stats = {}
     for index = 1, 5 do
         local left, value = ns.Text(sheet, 17, ns.INK), ns.Text(sheet, 17, ns.INK)
-        left:SetPoint("TOPLEFT", 32, -414 - (index - 1) * 26)
-        value:SetPoint("TOPRIGHT", -32, -414 - (index - 1) * 26)
+        left:SetPoint("TOPLEFT", 32, -424 - (index - 1) * 24)
+        value:SetPoint("TOPRIGHT", -32, -424 - (index - 1) * 24)
         item.stats[index] = { left = left, value = value }
     end
     local line = ns.Fill(sheet, "ARTWORK", 0.48, 0.29, 0.1, 0.5)
@@ -136,7 +160,8 @@ local function BuildControls()
     right.bar:SetPoint("TOPLEFT", 3, -3)
     right.bar:SetPoint("BOTTOMRIGHT", -3, 3)
     right.bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
-    right.bar:GetStatusBarTexture():SetGradient("VERTICAL", CreateColor(0.62, 0.2, 0.03, 1), CreateColor(1, 0.72, 0.25, 1))
+    right.bar:GetStatusBarTexture():SetGradient("VERTICAL", ns.asylum and CreateColor(0.03, 0.30, 0.06, 1) or CreateColor(0.62, 0.2, 0.03, 1),
+        ns.asylum and CreateColor(0.55, 1, 0.42, 1) or CreateColor(1, 0.72, 0.25, 1))
     right.bar:SetMinMaxValues(0, 1)
     right.time = ns.Text(right.bar, 15)
     right.time:SetPoint("RIGHT", -8, 0)
@@ -160,6 +185,16 @@ local function DrawItem(link, round)
     local name, _, quality, level, _, _, kind, _, slot = C_Item.GetItemInfo(link)
     item.name:SetText(name or "Loading...")
     local r, g, b = C_Item.GetItemQualityColor(quality or 1)
+    item.Halo(r, g, b)
+    local big, small, tone = ns.Verdict(link)
+    item.verdict:SetShown(big ~= nil)
+    if big then
+        item.verdict.big:SetText(big)
+        item.verdict.small:SetText(small)
+        local colour = tone == "good" and { 0.07, 0.34, 0.06 } or tone == "bad" and { 0.42, 0.06, 0.06 } or { 0.22, 0.22, 0.20 }
+        item.verdict.back:SetVertexColor(colour[1], colour[2], colour[3], 0.92)
+    end
+    item.Stamp(round ~= nil and round.winner ~= nil)
     -- Quality colours are made for dark backgrounds; ink needs to be darker.
     item.name:SetTextColor(r * 0.5, g * 0.42, b * 0.6)
     level = C_Item.GetDetailedItemLevelInfo(link) or level
@@ -208,7 +243,8 @@ local function DrawStanding(round)
             row:SetPerson(entry.name, person.class, person.merc)
             row.place:SetText(index + offset)
             row.note:SetText((entry.won == 0 and "No loot tonight" or entry.won == 1 and "1 item tonight" or entry.won .. " items tonight")
-                .. (entry.history ~= 0 and ", history " .. (entry.history > 0 and "+" or "") .. entry.history or ""))
+                .. (entry.history ~= 0 and ", history " .. (entry.history > 0 and "+" or "") .. entry.history or "")
+                .. ((entry.owes > 0 or entry.broke) and (entry.broke and ", can't afford it" or ", in debt") or ""))
             if round.tied and round.tied[entry.name] then
                 row.note:SetText(round.rerolled[entry.name] and "Rerolled " .. entry.again % 101 or "Tied, rolling again")
             end
@@ -217,6 +253,11 @@ local function DrawStanding(round)
             row.choice:SetTextColor(unpack(choice.colour))
             -- What the best in slot lists say about it. Only a help: you decide.
             local text, colour, short = ns.ListText(person.class, round.link, entry.tier == 1)
+            local gain = round.gain[entry.name]
+            if gain then
+                short = (short and short .. ", " or "") .. (gain > 0 and "+" or "") .. gain .. "%"
+                text, colour = text or short, colour or (gain > 0 and ns.GOOD or ns.BAD)
+            end
             row.list:SetText(short or "")
             if text then row.list:SetTextColor(unpack(colour)) end
             row.choice:ClearAllPoints()
@@ -289,10 +330,10 @@ local function Draw()
     if not window:IsShown() then return end
     local link, round = Current()
     if not link then
-        window.title:SetText("No loot yet")
+        window.title:SetText(ns.SignName("LootPactLoot", "No loot yet"))
         window.subtitle:SetText("Open a boss with master loot, or use /pact add")
     else
-        window.title:SetText("Spoils of battle")
+        window.title:SetText(ns.SignName("LootPactLoot", "Spoils of battle"))
         DrawItem(link, round)
     end
     window.sheet:SetShown(link ~= nil)
@@ -324,6 +365,12 @@ function ns.CreateLootWindow()
         local rolling = round and round.state == "rolling"
         local left = rolling and ns.TimeLeft() or 0
         right.bar:SetValue(rolling and left / round.seconds or 0)
+        -- The last seconds tick, but only for those who haven't chosen yet.
+        local second = rolling and math.ceil(left) or 0
+        if second ~= window.second then
+            window.second = second
+            if second > 0 and second <= 5 and ns.CanRoll() then ns.Sound("tick") end
+        end
         right.time:SetText(rolling and math.ceil(left) .. " seconds" or "")
     end)
     window:SetScript("OnShow", Draw)

@@ -7,11 +7,9 @@ local _, ns = ...
 local LATE_AFTER = 300      -- seconds after the start before you count as late
 local KEEP = 40             -- raids remembered
 
--- Flask buffs whose name doesn't say "Flask".
-local FLASKS = { [17626] = true, [17627] = true, [17628] = true, [17629] = true }
-local WELL_FED = 19705
+local DETAILED = 5          -- raids that keep the numbers for every single fight
 
-local seen = {}             -- [name] = { flask, food, at }: buffs when last readable
+local seen = {}             -- [name] = { flask, elixir, boost, names, at }: buffs when last readable
 local pull = nil            -- the boss fight going on
 local dead = {}
 
@@ -26,8 +24,8 @@ local function Join(raid, person, late)
     local member = {
         name = person.name, class = person.class, merc = person.merc or false, seconds = 0,
         onTime = not late, late = late, stayed = false, kills = 0, wipes = 0,
-        flask = 0, food = 0, flaskOf = 0, deaths = 0, avoidable = 0, adjust = 0,
-        amount = 0, fightTime = 0, benched = 0,
+        flask = 0, elixir = 0, boost = 0, flaskOf = 0, potions = 0, deaths = 0, adjust = 0,
+        damage = 0, healing = 0, taken = 0, fought = 0, benched = 0, seen = {},
     }
     raid.members[person.name] = member
     return member
@@ -75,14 +73,36 @@ function ns.StartRaid()
     if not ns.Need("raid") then return end
     local zone = ns.testing and "Practice raid" or GetInstanceInfo() or "Raid"
     store.raid = {
-        zone = zone, started = ns.Now(), last = ns.Now(), seconds = 0, state = "running",
-        members = {}, loot = {}, kills = 0, wipes = 0, bosses = {},
+        zone = zone, group = store.group, started = ns.Now(), last = ns.Now(), seconds = 0, state = "running",
+        members = {}, loot = {}, kills = 0, wipes = 0, fights = {},
     }
     -- A new night: nobody has won anything yet. Accepted rules still count.
     if ns.testing then ns.testWins = {} else ns.db.wins, ns.db.lastWin = {}, nil end
     for _, person in ipairs(ns.Group()) do Join(store.raid, person) end
     NoteRoles(store.raid)
+    if not ns.testing then ns.LearnConsumables() end
+    ns.Sound("gateopen")
     ns.Print("Raid started. Everyone here now is on time.")
+    ns.Changed()
+end
+
+--- Who a raid counts for: nil is everyone, a number is that raid group alone.
+ns.RAID_GROUPS = 3
+function ns.GroupText(group) return group and "Group " .. group or "Everyone" end
+
+--- Tonight's raid, or the next one if none is running.
+function ns.RaidGroup()
+    local store = ns.Store()
+    if store.raid and store.raid.state ~= "approved" then return store.raid.group end
+    return store.group
+end
+
+function ns.NextRaidGroup()
+    if not ns.Need("raid") then return end
+    local store, group = ns.Store(), (ns.RaidGroup() or 0) + 1
+    if group > ns.RAID_GROUPS then group = nil end
+    store.group = group
+    if store.raid and store.raid.state ~= "approved" then store.raid.group = group end
     ns.Changed()
 end
 
@@ -132,10 +152,11 @@ function ns.EndRaid()
         if member.bench then member.stayed = true end
     end
     raid.state, pull = "review", nil
+    ns.Sound("gateclose")
     ns.Changed()
 end
 
---- Pay out. Loot is paid for at the same time. Everything goes in the guild book.
+--- Pay out. Loot that hasn't been paid for yet is paid at the same time. Everything goes in the guild book.
 function ns.ApproveRaid()
     local store = ns.Store()
     local raid = store.raid
@@ -148,6 +169,7 @@ function ns.ApproveRaid()
     table.sort(names)
     for _, name in ipairs(names) do
         local member = raid.members[name]
+        member.past = not member.merc and ns.PastOf(name, ns.Weights(), raid.started) or nil
         member.earned = ns.Earned(member, raid, ns.Weights())
         member.spent = member.merc and 0 or ns.Spent(name, raid)
         if not member.merc and member.earned ~= 0 then
@@ -168,10 +190,11 @@ function ns.ApproveRaid()
                 or raid.seconds == 0 and 100 or math.min(100, math.floor(time / raid.seconds * 100 + 0.5)))
         end
     end
-    ns.WriteList("A", { raid.started, raid.zone:sub(1, 24) }, here, 2)
+    ns.WriteList("A", { raid.started .. (raid.group and "g" .. raid.group or ""), raid.zone:sub(1, 24) }, here, 2)
     for _, win in ipairs(raid.loot) do
         local member = raid.members[win.name]
-        if member and not member.merc then
+        -- Most loot was paid for when it was handed out.
+        if member and not member.merc and not win.paid then
             ns.Write("D", ns.Full(win.name), -win.price, "Loot " .. (win.item:match("item:%d+") or ""), win.tier)
         end
     end
@@ -181,6 +204,10 @@ function ns.ApproveRaid()
     raid.state = "approved"
     table.insert(store.raids, raid)
     while #store.raids > KEEP do table.remove(store.raids, 1) end
+    for index = 1, #store.raids - DETAILED do
+        for _, fight in ipairs(store.raids[index].fights or {}) do fight.people, fight.potions = nil, nil end
+    end
+    ns.Sound("stamp")
     ns.Print("Points approved and paid out.")
     ns.Changed()
 end
@@ -194,31 +221,33 @@ function ns.Correct(name, amount)
     end
 end
 
-function ns.LogLoot(name, link, tier, price)
+function ns.LogLoot(name, link, tier, price, paid)
     local raid = ns.Store().raid
     if raid and raid.state == "running" then
-        table.insert(raid.loot, { name = name, item = link, tier = tier, price = price, time = ns.Now() })
+        table.insert(raid.loot, { name = name, item = link, tier = tier, price = price, time = ns.Now(), paid = paid or nil })
     end
 end
 
 --- Bosses -----------------------------------------------------------------
 
---- Look for flask and food. In fights the game may hide buffs, so this runs all
+--- Look for flasks, elixirs and other boosts. In fights the game may hide buffs, so this runs all
 --- the time between them and the pull uses what was seen last.
 local function ScanBuffs()
     if InCombatLockdown() then return end
-    local fed = C_Spell.GetSpellName(WELL_FED)
     for _, person in ipairs(ns.Group()) do
-        local flask, food, readable = false, false, true
+        local buffs, readable = { names = {}, at = GetTime() }, true
         for index = 1, 40 do
             local ok, aura = pcall(C_UnitAuras.GetBuffDataByIndex, person.unit, index)
             if not ok then readable = false break end
             if not aura then break end
             if not ns.Known(aura.name) or not ns.Known(aura.spellId) then readable = false break end
-            if FLASKS[aura.spellId] or aura.name:find("Flask", 1, true) then flask = true end
-            if aura.name == fed then food = true end
+            local kind = ns.BuffKind(aura.spellId, aura.name)
+            if kind then
+                buffs[kind] = true
+                table.insert(buffs.names, aura.name)
+            end
         end
-        if readable then seen[person.name] = { flask = flask, food = food, at = GetTime() } end
+        if readable then seen[person.name] = buffs end
     end
 end
 
@@ -239,7 +268,9 @@ function ns.CountPull(fight, killed)
     if not raid or raid.state ~= "running" then return end
     Sample()
     raid[killed and "kills" or "wipes"] = raid[killed and "kills" or "wipes"] + 1
-    table.insert(raid.bosses, { name = fight.name, killed = killed, time = ns.Now() })
+    raid.fights = raid.fights or {}
+    local record = { name = fight.name, killed = killed, time = ns.Now() }
+    table.insert(raid.fights, record)
     for name, there in pairs(fight.there) do
         local member = there and raid.members[name]
         if member then
@@ -248,52 +279,16 @@ function ns.CountPull(fight, killed)
             member.deaths = member.deaths + (fight.deaths[name] or 0)
             if fight.buffs[name] then
                 member.flaskOf = member.flaskOf + 1
-                if fight.buffs[name].flask then member.flask = member.flask + 1 end
-                if fight.buffs[name].food then member.food = member.food + 1 end
+                for _, kind in ipairs({ "flask", "elixir", "boost" }) do
+                    if fight.buffs[name][kind] then member[kind] = (member[kind] or 0) + 1 end
+                end
+                member.seen = member.seen or {}
+                for _, buff in ipairs(fight.buffs[name].names or {}) do member.seen[buff] = (member.seen[buff] or 0) + 1 end
             end
         end
     end
     ns.Changed()
-end
-
---- Damage, healing and avoidable damage from one fight.
-function ns.AddMeter(name, amount, avoidable, seconds)
-    local raid = ns.Store().raid
-    local member = raid and raid.members[name]
-    if not member then return end
-    member.amount = member.amount + amount
-    member.avoidable = member.avoidable + avoidable
-    member.fightTime = member.fightTime + seconds
-end
-
---- Read the game's own meter. It hides its numbers until combat is over.
-local function ReadMeter(session, tries)
-    if InCombatLockdown() then
-        if tries > 0 then C_Timer.After(3, function() ReadMeter(session, tries - 1) end) end
-        return
-    end
-    local people, seconds = {}, 0
-    local function Read(kind, field)
-        local ok, data = pcall(C_DamageMeter.GetCombatSessionFromID, session, kind)
-        if not ok or not data then return end
-        if ns.Known(data.durationSeconds) then seconds = data.durationSeconds end
-        for _, source in ipairs(data.combatSources) do
-            local name = ns.Name(source.name)
-            if name and ns.Known(source.totalAmount) then
-                people[name] = people[name] or { damage = 0, healing = 0, avoidable = 0 }
-                people[name][field] = source.totalAmount
-            end
-        end
-    end
-    Read(Enum.DamageMeterType.DamageDone, "damage")
-    Read(Enum.DamageMeterType.HealingDone, "healing")
-    Read(Enum.DamageMeterType.AvoidableDamageTaken, "avoidable")
-    if seconds > 0 then
-        for name, person in pairs(people) do
-            ns.AddMeter(name, math.max(person.damage, person.healing), person.avoidable, seconds)
-        end
-        ns.Changed()
-    end
+    return record
 end
 
 function ns.StartRaidLog()
@@ -304,19 +299,17 @@ function ns.StartRaidLog()
         ns.Print("Your last raid was never ended. Check it with /pact raid and approve the points.")
     end
 
+    if db.raid and db.raid.state == "running" then ns.LearnConsumables() end
+
     ns.On("ENCOUNTER_START", function(_, name)
         if not ns.testing and db.raid and db.raid.state == "running" then StartPull(name) end
     end)
-    ns.On("ENCOUNTER_END", function(_, _, _, _, success)
+    ns.On("ENCOUNTER_END", function(encounter, _, _, _, success)
         if not pull or ns.testing then return end
         local fight = pull
         pull = nil
-        ns.CountPull(fight, success == 1)
-        if C_DamageMeter.IsDamageMeterAvailable() then
-            local sessions = C_DamageMeter.GetAvailableCombatSessions()
-            local last = sessions[#sessions]
-            if last then C_Timer.After(3, function() ReadMeter(last.sessionID, 20) end) end
-        end
+        local record = ns.CountPull(fight, success == 1)
+        if record then ns.ReadFight(record, encounter, fight.time) end
     end)
     C_Timer.NewTicker(0.5, function()
         if not pull or ns.testing then return end

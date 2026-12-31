@@ -1,112 +1,307 @@
--- "Points and rules": every weight, and what a normal night is worth with them.
+-- "Settings": how loot is rolled for, what happens when someone is in debt, and
+-- what everything is worth. You change as many numbers as you like, and nothing
+-- happens until you press Save.
 
 local _, ns = ...
 
-local window, updates, preview = nil, {}, {}
+local LEFT = 62
+local window, sheet, tabs, views, boxes = nil, nil, {}, {}, {}
+local view, draft = "loot", {}
 
-local GROUPS = {
-    { "hourglass", "Attendance", { { "On time", "onTime", 5 }, { "Each hour", "hour", 1 }, { "Stay to the end", "finish", 5 }, { "Late", "late", 5, -50, 0 }, { "Each hour on the bench", "bench", 1 }, { "Didn't show up", "noShow", 5, -100, 0 } } },
-    { "best", "Bosses and roles", { { "Boss killed", "kill", 1 }, { "Wipe on a boss", "wipe", 1 }, { "Raid leader", "leader", 5 }, { "Loot leader", "looter", 5 } } },
-    { "flask", "Preparation", { { "Flask on every pull", "flask", 5 }, { "Food on every pull", "food", 5 } } },
-    { "bag", "Saving", { { "Weekly decay", "decay", 5, 0, 50, "%" }, { "Most you can save", "cap", 100, 100, 10000 }, { "Past raids on a roll, at most", "history", 5, 0, 30 } } },
-}
+-- Numbers that belong to you when you hand out loot. The rest are the guild's.
+local MINE = { penalty = true, seconds = true, priceScale = true, offspecPercent = true, reserved = true }
 
---- The night on the parchment: three hours, six bosses, two wipes.
-local NIGHT = { name = "", seconds = 3 * 3600, onTime = true, stayed = true, kills = 6, wipes = 2,
-    flask = 8, food = 8, flaskOf = 8, adjust = 0 }
-
-local function Stepper(parent, x, y, info)
-    local label = ns.Text(parent, 17)
-    label:SetPoint("TOPLEFT", x, y - 5)
-    label:SetText(info[1])
-    local key, step, low, high = info[2], info[3], info[4] or 0, info[5] or 100
-    local box = CreateFrame("Frame", nil, parent)
-    box:SetSize(68, 28)
-    box:SetPoint("TOPRIGHT", -50, y)
-    ns.Fill(box, "BACKGROUND", 0.02, 0.02, 0.02):SetAllPoints()
-    ns.Border(box, 1, 0.43, 0.32, 0.15)
-    local value = ns.Text(box, 17)
-    value:SetPoint("CENTER")
-    for side, sign in ipairs({ -1, 1 }) do
-        local button = CreateFrame("Button", nil, parent)
-        button:SetSize(28, 28)
-        button:SetPoint("TOPRIGHT", side == 1 and -122 or -18, y)
-        ns.Fill(button, "BACKGROUND", 0.52, 0.12, 0.08):SetAllPoints()
-        ns.Border(button, 1, 0.69, 0.48, 0.17)
-        local mark = ns.Text(button, 20, { 1, 0.88, 0.54 })
-        mark:SetPoint("CENTER")
-        mark:SetText(sign < 0 and "-" or "+")
-        button:SetScript("OnClick", function()
-            if not ns.Need("raid") then return end
-            ns.SetWeight(key, math.max(low, math.min(high, ns.Weights()[key] + step * sign)))
-        end)
-    end
-    table.insert(updates, function(weights)
-        local amount = weights[key]
-        value:SetText(amount == 0 and "Off" or amount .. (info[6] or ""))
-        value:SetTextColor(unpack(amount == 0 and ns.DIM or ns.CREAM))
-    end)
+local function Saved(key)
+    if MINE[key] then return ns.db[key] end
+    return ns.Weights()[key]
 end
+local function Value(key)
+    if draft[key] ~= nil then return draft[key] end
+    return Saved(key)
+end
+local function Change(key, value)
+    draft[key] = value
+    if value == Saved(key) then draft[key] = nil end
+    ns.Changed()
+end
+local function May(key) return ns.Can(MINE[key] and "loot" or "raid") end
+
+--- Everything as it would be with the changes on screen.
+local function Draft()
+    local list = ns.Weights()
+    for key, value in pairs(draft) do if not MINE[key] then list[key] = value end end
+    return list
+end
+
+local function Save()
+    for _, box in ipairs(boxes) do box:ClearFocus() end
+    for key, value in pairs(draft) do
+        if not ns.Need(MINE[key] and "loot" or "raid") then return end
+        if MINE[key] then ns.db[key] = value else ns.Write("S", "p:" .. key, value) end
+    end
+    draft = {}
+    ns.Sound("pen")
+    ns.Print("Settings saved.")
+    ns.Changed()
+end
+
+--- A number you can type in, with minus and plus beside it.
+local function Field(parent, x, y, label, key, step, low, high, suffix)
+    local text = ns.Text(parent, 17)
+    text:SetPoint("TOPLEFT", x, y - 5)
+    text:SetText(label)
+    local box = ns.NumberBox(parent, 70, 28, low, high, function(number) Change(key, number) end)
+    box:SetPoint("TOPRIGHT", -50, y)
+    local after = ns.Text(box, 14, ns.DIM)
+    after:SetPoint("RIGHT", box, "RIGHT", -5, 0)
+    after:SetText(suffix or "")
+    for side, sign in ipairs({ -1, 1 }) do
+        local button = ns.SignButton(parent, sign < 0 and "-" or "+", function()
+            if May(key) then Change(key, math.max(low, math.min(high, Value(key) + step * sign))) end
+        end)
+        button:SetPoint("TOPRIGHT", side == 1 and -124 or -18, y)
+    end
+    table.insert(boxes, box)
+    box.Update = function()
+        box:Put(Value(key))
+        box:SetEnabled(May(key))
+        text:SetTextColor(unpack(draft[key] ~= nil and { 1, 0.82, 0.3 } or ns.CREAM))
+    end
+end
+
+local function Group(parent, x, y, width, height, symbol, title, about, fields, spacing)
+    local panel = ns.Panel(parent, width, height)
+    panel:SetPoint("TOPLEFT", x, y)
+    ns.Symbol(panel, symbol, 34):SetPoint("TOPLEFT", 14, -12)
+    local head = ns.Text(panel, 19, ns.GOLD, true)
+    head:SetPoint("TOPLEFT", 58, -19)
+    head:SetText(title)
+    local top = -62
+    if about then
+        local text = ns.Text(panel, 14, ns.DIM)
+        text:SetPoint("TOPLEFT", 20, -54)
+        text:SetWidth(width - 40)
+        text:SetJustifyH("LEFT")
+        text:SetText(about)
+        top = -100
+    end
+    for number, info in ipairs(fields or {}) do
+        Field(panel, 20, top - (number - 1) * (spacing or 44), info[1], info[2], info[3], info[4] or 0, info[5] or 100, info[6])
+    end
+    return panel
+end
+
+--- Loot ---------------------------------------------------------------------------------
+
+local function BuildLoot(page)
+    Group(page, LEFT, -186, 410, 210, "dice", "Rolling", "Yours. Everyone sees them when you post the rules.", {
+        { "Off per item won tonight", "penalty", 5, 0, 50 }, { "Seconds to roll", "seconds", 5, 10, 90 } })
+    Group(page, LEFT + 424, -186, 410, 210, "bag", "Prices", "What guild members pay in DKP when you hand out loot.", {
+        { "All prices", "priceScale", 10, 10, 300, "%" }, { "Off spec costs", "offspecPercent", 5, 0, 100, "%" } })
+    local panel = Group(page, LEFT, -408, 834, 126, "seal", "Kept by the guild")
+    local box = ns.InputBox(panel, 796, 36, "Nothing. Write what isn't rolled for, like recipes", function(text) if page.kept:HasFocus() then Change("reserved", text) end end)
+    box:SetMaxLetters(150)
+    box:SetPoint("TOPLEFT", 20, -66)
+    page.kept = box
+    table.insert(boxes, box)
+    box.Update = function() if not box:HasFocus() and box:GetText() ~= Value("reserved") then box:SetText(Value("reserved")) end end
+end
+
+local function ShowLoot()
+    local scale, percent = Value("priceScale"), Value("offspecPercent")
+    local lines = {}
+    for _, item in ipairs({ { "Epic two-hander", "INVTYPE_2HWEAPON", 4 }, { "Epic chest", "INVTYPE_CHEST", 4 }, { "Epic ring", "INVTYPE_FINGER", 4 }, { "Rare chest", "INVTYPE_CHEST", 3 } }) do
+        table.insert(lines, { item[1], ns.CalculatePrice(66, item[3], item[2], scale) .. " DKP" })
+    end
+    table.insert(lines, { "Epic chest, off spec", ns.PriceFor(ns.CalculatePrice(66, 4, "INVTYPE_CHEST", scale), 3, percent) .. " DKP" })
+    return "What things cost", lines, "Item level 66. You can also set one item's price yourself with /pact price."
+end
+
+--- Debt ---------------------------------------------------------------------------------
+
+local function BuildDebt(page)
+    local panel = ns.Panel(page, 834, 330)
+    panel:SetPoint("TOPLEFT", LEFT, -186)
+    page.rules = {}
+    for index, rule in ipairs(ns.DEBT_RULES) do
+        local row = CreateFrame("Button", nil, panel)
+        row:SetSize(806, 56)
+        row:SetPoint("TOPLEFT", 14, -14 - (index - 1) * 61)
+        ns.Fill(row, "BACKGROUND", 0.09, 0.075, 0.09):SetAllPoints()
+        row.Outline = ns.Border(row, 2, 0.36, 0.27, 0.12)
+        local title, text = ns.Text(row, 18), ns.Text(row, 14, ns.DIM)
+        title:SetPoint("TOPLEFT", 18, -8)
+        title:SetText(rule[1])
+        text:SetPoint("BOTTOMLEFT", 18, 8)
+        text:SetText(rule[2])
+        row.mark = ns.Text(row, 17, ns.GOOD)
+        row.mark:SetPoint("RIGHT", -18, 0)
+        row:SetScript("OnClick", function() if May("debtRule") then Change("debtRule", index - 1) end end)
+        page.rules[index] = row
+    end
+    Group(page, LEFT, -528, 410, 158, "skull", "Being in debt", nil, {
+        { "Starts at", "debtLimit", 50, -5000, 0 }, { "Minus on rolls", "debtMinus", 5, 0, 100 } })
+    Group(page, LEFT + 424, -528, 410, 158, "bag", "Limits", nil, {
+        { "Loot can't take you below", "debtCap", 50, -10000, 0 }, { "Debt forgiven each week", "debtForgive", 5, 0, 100, "%" } })
+end
+
+local function ShowDebt()
+    local w = Draft()
+    for index, row in ipairs(views.debt.rules) do
+        local on = w.debtRule == index - 1
+        row.mark:SetText(on and "In use" or "")
+        if on then row.Outline(0.94, 0.72, 0.24, 1) else row.Outline(0.36, 0.27, 0.12, 1) end
+    end
+    local lines, balance = {}, math.min(w.debtLimit, 0) - 60
+    table.insert(lines, { "Someone has", balance .. " DKP" })
+    table.insert(lines, { "They roll", "84" })
+    local result = w.debtRule == 0 and "84" or w.debtRule == 1 and "84 - " .. w.debtMinus .. " = " .. 84 - w.debtMinus
+        or w.debtRule == 2 and "84, last in line" or w.debtRule == 3 and "84, as off spec" or "84, after everyone"
+    table.insert(lines, { "It counts as", result })
+    table.insert(lines, { "After a raid night", balance + ns.Earned(views.points.night, {}, w) .. " DKP" })
+    local text = w.debtCap == 0 and "There is no cap, so loot can take someone as low as it wants."
+        or "If an item would take someone below " .. w.debtCap .. " DKP, they only win it when nobody else wants it. They then pay down to " .. w.debtCap .. "."
+    return "An example", lines, text .. "\n\nMercs have no DKP, so none of this touches them. 0 as a cap means no cap."
+end
+
+--- Attendance ---------------------------------------------------------------------------
+
+local function BuildAttendance(page)
+    Group(page, LEFT, -186, 410, 290, "dice", "On rolls", "Raid a lot and win little: a bonus. The other way around: a minus. 0 at most turns it off.", {
+        { "Bonus or minus, at most", "history", 5, 0, 30 }, { "Here every raid", "histFull", 1, 0, 50 }, { "Off per item won", "histItem", 1, 0, 50 } })
+    Group(page, LEFT + 424, -186, 410, 290, "award", "Extra DKP", "Paid with the rest when a raid is approved. 0 turns it off.", {
+        { "Regulars get, each raid", "regular", 5, 0, 200 }, { "Regular: here for at least", "regularShare", 5, 0, 100, "%" },
+        { "For each raid in a row", "streak", 1, 0, 50 }, { "Raids in a row, at most", "streakMax", 5, 0, 500 } })
+    Group(page, LEFT, -488, 410, 158, "hourglass", "Looking back", nil, {
+        { "Weeks that count", "histWeeks", 1, 1, 26 }, { "Raids before it starts", "histRaids", 1, 1, 20 } })
+    Group(page, LEFT + 424, -488, 410, 158, "roster", "What counts as here", nil, {
+        { "A night on the bench", "histBench", 10, 0, 100, "%" }, { "A row needs, of each raid", "herePart", 5, 1, 100, "%" } })
+end
+
+local function ShowAttendance()
+    local w, lines = Draft(), {}
+    -- Against someone who is there three times out of four and won one item.
+    local normal = 0.75 * w.histFull - w.histItem
+    for _, info in ipairs({ { "Every raid, no items", 1, 0 }, { "Every raid, 1 item", 1, 1 }, { "Every raid, 3 items", 1, 3 }, { "Half the raids, 1 item", 0.5, 1 } }) do
+        local change = math.floor(info[2] * w.histFull - info[3] * w.histItem - normal + 0.5)
+        change = math.max(-w.history, math.min(w.history, change))
+        table.insert(lines, { info[1], (change > 0 and "+" or "") .. change .. " on rolls" })
+    end
+    table.insert(lines, { "A regular", "+" .. w.regular .. " DKP" })
+    for _, raids in ipairs({ 2, 5, 10 }) do
+        table.insert(lines, { raids .. " raids in a row", "+" .. math.min(w.streakMax, w.streak * (raids - 1)) .. " DKP" })
+    end
+    return "What it does", lines, "Rolls are compared with a guild that comes to 3 of 4 raids and wins 1 item each.\n\nWith more than one raid group, only your own group's raids and raids for everyone can be missed. Pick the group where you start the raid.\n\nMercs get none of this, plus or minus."
+end
+
+--- Points -------------------------------------------------------------------------------
+
+local function BuildPoints(page)
+    Group(page, LEFT, -186, 410, 306, "hourglass", "Being there", nil, {
+        { "On time", "onTime", 5 }, { "Each hour", "hour", 1 }, { "Stay to the end", "finish", 5 }, { "Late", "late", 5, -50, 0 },
+        { "Each hour on the bench", "bench", 1 }, { "Didn't show up", "noShow", 5, -100, 0 } }, 39)
+    Group(page, LEFT + 424, -186, 410, 306, "best", "Bosses and roles", nil, {
+        { "Boss killed", "kill", 1 }, { "Wipe on a boss", "wipe", 1 }, { "Raid leader", "leader", 5 }, { "Loot leader", "looter", 5 } }, 39)
+    Group(page, LEFT, -504, 410, 186, "flask", "Preparation", nil, {
+        { "Flask on every pull", "flask", 5 }, { "Elixir on every pull", "elixir", 5 }, { "Other boost on every pull", "boost", 5 } }, 39)
+    Group(page, LEFT + 424, -504, 410, 186, "bag", "Saving", nil, {
+        { "Weekly decay", "decay", 5, 0, 50, "%" }, { "Most you can save", "cap", 100, 100, 10000 } }, 39)
+    -- The night on the parchment: three hours, six bosses, two wipes.
+    page.night = { name = "", seconds = 3 * 3600, onTime = true, stayed = true, kills = 6, wipes = 2,
+        flask = 8, elixir = 8, boost = 8, flaskOf = 8, adjust = 0,
+        past = { held = 12, share = 0.9, row = 4 } }
+end
+
+local function ShowPoints()
+    local total, earned = ns.Earned(views.points.night, {}, Draft())
+    local lines = {}
+    for _, line in ipairs(earned) do table.insert(lines, { line.label, (line.amount > 0 and "+" or "") .. line.amount }) end
+    table.insert(lines, { "Total", total .. " DKP" })
+    local chest = ns.CalculatePrice(66, 4, "INVTYPE_CHEST", Value("priceScale"))
+    return "A normal raid night", lines, (total > 0 and ("An epic chest for %d DKP is %.1f raids."):format(chest, chest / total) or "")
+        .. " Mercs earn nothing and pay nothing."
+end
+
+--- The page -----------------------------------------------------------------------------
+
+local SHOW = { loot = ShowLoot, attendance = ShowAttendance, debt = ShowDebt, points = ShowPoints }
 
 local function Draw()
     if not window:IsShown() then return end
-    local weights = ns.Weights()
-    for _, update in ipairs(updates) do update(weights) end
-    local total, lines = ns.Earned(NIGHT, {}, weights)
-    for index, line in ipairs(preview) do
-        line.left:SetText(lines[index] and lines[index].label or "")
-        line.value:SetText(lines[index] and (lines[index].amount > 0 and "+" or "") .. lines[index].amount or "")
+    for name, page in pairs(views) do page:SetShown(name == view) end
+    for name, tab in pairs(tabs) do tab:Style(true, name == view, name ~= view) end
+    for _, box in ipairs(boxes) do box.Update() end
+    local title, lines, text = SHOW[view]()
+    sheet.title:SetText(title)
+    for index, line in ipairs(sheet.lines) do
+        line.left:SetText(lines[index] and lines[index][1] or "")
+        line.value:SetText(lines[index] and lines[index][2] or "")
     end
-    window.total:SetText(total)
-    local chest = ns.CalculatePrice(66, 4, "INVTYPE_CHEST", ns.db.priceScale)
-    local weapon = ns.CalculatePrice(66, 4, "INVTYPE_2HWEAPON", ns.db.priceScale)
-    window.worth:SetText(total > 0 and ("Epic chest, %d DKP: %.1f raids\nEpic two-hander, %d DKP: %.1f raids")
-        :format(chest, chest / total, weapon, weapon / total) or "")
+    sheet.text:SetText(text)
+    sheet.text:ClearAllPoints()
+    sheet.text:SetPoint("TOPLEFT", 34, -96 - #lines * 34)
+    local count = 0
+    for _ in pairs(draft) do count = count + 1 end
+    window.save:Style(count > 0)
+    window.undo:Style(count > 0, false, true)
+    window.subtitle:SetText(count > 0 and (count == 1 and "1 change, not saved yet" or count .. " changes, not saved yet")
+        or not ns.Can("raid") and "Only officers can change the guild's settings" or "Type a number, or use + and -")
 end
 
 function ns.CreatePointsWindow()
-    window = ns.Window("LootPactPoints", "Points and rules")
-    window.subtitle:SetText("The same for the whole guild")
-    for index, group in ipairs(GROUPS) do
-        local column, row = (index - 1) % 2, math.floor((index - 1) / 2)
-        local panel = ns.Panel(window, 410, row == 0 and 332 or 200)
-        panel:SetPoint("TOPLEFT", 62 + column * 424, -126 - row * 344)
-        ns.Symbol(panel, group[1], 34):SetPoint("TOPLEFT", 14, -12)
-        local title = ns.Text(panel, 19, ns.GOLD, true)
-        title:SetPoint("TOPLEFT", 58, -19)
-        title:SetText(group[2])
-        for number, info in ipairs(group[3]) do Stepper(panel, 20, -62 - (number - 1) * 44, info) end
+    window = ns.Window("LootPactPoints", "Settings")
+    window.Where = function() return view, ({ loot = "Loot", attendance = "Attendance", debt = "DKP debt", points = "Points" })[view] end
+    window.GoTo = function(name) if SHOW[name] then view = name end end
+    local x = LEFT
+    for _, info in ipairs({ { "loot", 150, "Loot" }, { "debt", 170, "DKP debt" }, { "attendance", 190, "Attendance" }, { "points", 150, "Points" } }) do
+        tabs[info[1]] = ns.Button(window, info[2], info[3], nil, function()
+            for _, box in ipairs(boxes) do box:ClearFocus() end
+            view = info[1]
+            Draw()
+        end)
+        tabs[info[1]]:SetPoint("TOPLEFT", x, -120)
+        x = x + info[2] + 10
+        local page = CreateFrame("Frame", nil, window)
+        page:SetAllPoints()
+        views[info[1]] = page
     end
-    local note = ns.Text(window, 16, ns.DIM)
-    note:SetPoint("TOPLEFT", 66, -684)
-    note:SetWidth(820)
-    note:SetJustifyH("LEFT")
-    note:SetText("Mercs earn nothing and pay nothing. Points off per item, seconds to roll and prices are on the rules page.")
+    BuildLoot(views.loot)
+    BuildPoints(views.points)
+    BuildAttendance(views.attendance)
+    BuildDebt(views.debt)
+    ns.TabThrough(boxes)
 
-    local sheet = ns.Parchment(window)
+    sheet = ns.Parchment(window)
     sheet:ClearAllPoints()
     sheet:SetPoint("TOPRIGHT", -62, -126)
-    local heading = ns.Text(sheet, 21, ns.RED_INK, true)
-    heading:SetPoint("TOP", 0, -36)
-    heading:SetText("A normal raid night")
-    for index = 1, 9 do
-        local left, value = ns.Text(sheet, 17, ns.INK), ns.Text(sheet, 17, { 0.13, 0.4, 0.05 })
-        value:SetShadowOffset(0, 0)
-        left:SetPoint("TOPLEFT", 34, -84 - (index - 1) * 38)
-        value:SetPoint("TOPRIGHT", -34, -84 - (index - 1) * 38)
-        preview[index] = { left = left, value = value }
+    sheet.title = ns.Text(sheet, 21, ns.RED_INK, true)
+    sheet.title:SetPoint("TOP", 0, -36)
+    sheet.lines = {}
+    for index = 1, 11 do
+        local left, value = ns.Text(sheet, 16, ns.INK), ns.Text(sheet, 16, ns.RED_INK)
+        left:SetPoint("TOPLEFT", 34, -84 - (index - 1) * 34)
+        value:SetPoint("TOPRIGHT", -34, -84 - (index - 1) * 34)
+        sheet.lines[index] = { left = left, value = value }
     end
-    local line = ns.Fill(sheet, "ARTWORK", 0.48, 0.29, 0.1, 0.5)
-    line:SetSize(324, 2)
-    line:SetPoint("TOP", 0, -440)
-    local label = ns.Text(sheet, 20, ns.RED_INK, true)
-    label:SetPoint("TOPLEFT", 34, -466)
-    label:SetText("Total")
-    window.total = ns.Text(sheet, 38, ns.RED_INK, true)
-    window.total:SetPoint("TOPRIGHT", -34, -454)
-    window.worth = ns.Text(sheet, 16, ns.INK)
-    window.worth:SetPoint("TOPLEFT", 34, -530)
-    window.worth:SetJustifyH("LEFT")
+    sheet.text = ns.Text(sheet, 15, ns.INK)
+    sheet.text:SetWidth(324)
+    sheet.text:SetJustifyH("LEFT")
+
+    window.undo = ns.Button(window, 150, "Undo", nil, function()
+        draft = {}
+        for _, box in ipairs(boxes) do box:ClearFocus() end
+        draft = {}
+        ns.Changed()
+    end)
+    window.undo:SetPoint("TOPLEFT", LEFT + 474, -704)
+    window.save = ns.Button(window, 200, "Save", "award", Save)
+    window.save:SetPoint("TOPLEFT", LEFT + 634, -704)
     window:SetScript("OnShow", Draw)
     ns.Watch(Draw)
+end
+
+--- Open one part of the settings.
+function ns.OpenSettings(name)
+    view = SHOW[name] and name or view
+    ns.OpenPage("LootPactPoints")
 end

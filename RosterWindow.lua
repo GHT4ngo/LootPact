@@ -51,15 +51,16 @@ local function DrawSheet(person, average)
     sheet.share:SetText(record.held > 0 and math.floor(record.share * 100 + 0.5) .. "%" or "-")
     sheet.mod:SetText(Signed(record.mod))
     local text
-    if record.held == 0 then text = "Hasn't been in a raid in the last four weeks."
+    if record.held == 0 then text = "Hasn't been in a raid in the last " .. ns.WeeksText() .. "."
     else
         text = "In " .. record.been .. " of " .. record.held .. " raids"
             .. (record.bench > 0 and ", " .. record.bench .. " on the bench" or "")
             .. (record.noShows > 0 and ", " .. record.noShows .. (record.noShows == 1 and " no-show" or " no-shows") or "")
             .. (". %d won, the average is %.1f."):format(record.items, average)
         if ns.HistoryLimit() == 0 then text = text .. " History doesn't change rolls."
-        elseif record.new then text = text .. " Counts on rolls from the third raid." end
+        elseif record.new then text = text .. " Counts on rolls after " .. ns.Weights().histRaids .. " raids." end
     end
+    if record.group then text = text .. " Raids with group " .. record.group .. "." end
     sheet.text:SetText(text)
 
     local list = detail == "items" and ns.WonBy(person.name) or ns.PointsOf(person.name, 40)
@@ -121,7 +122,7 @@ local function Draw()
     window.empty:SetText(#list > 0 and "" or wanted ~= "" and "Nobody by that name." or view == "group" and "Nobody from the guild is in your group."
         or IsInGuild() and "Loading the guild..." or "You're not in a guild. Try it with /pact dev.")
     window.more:SetText(#list > ROWS and (offset + 1) .. " to " .. math.min(#list, offset + ROWS) .. " of " .. #list .. ". Scroll for more." or "")
-    window.subtitle:SetText(ns.testing and "Practice, only you see this" or "Attendance and items: the last four weeks")
+    window.subtitle:SetText(ns.testing and "Practice, only you see this" or "Attendance and items: the last " .. ns.WeeksText())
     DrawSheet(chosen, average)
 end
 
@@ -146,8 +147,8 @@ local function BuildSheet()
     for index, info in ipairs({ { "dkp", "DKP" }, { "share", "Attendance" }, { "mod", "On rolls" } }) do
         local x = -112 + (index - 1) * 112
         local number, label = ns.Text(inside, 27, ns.RED_INK, true), ns.Text(inside, 14, ns.INK)
-        number:SetPoint("TOP", x, -92)
-        label:SetPoint("TOP", x, -126)
+        number:SetPoint("TOP", x, ns.asylum and -84 or -92)
+        label:SetPoint("TOP", x, ns.asylum and -128 or -126)
         label:SetText(info[2])
         sheet[info[1]] = number
     end

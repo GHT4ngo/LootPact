@@ -19,17 +19,21 @@ end
 
 --- Your own rules, as you would post them.
 function ns.MyRules()
-    return { penalty = ns.db.penalty, seconds = ns.db.seconds, reserved = ns.db.reserved, history = ns.HistoryLimit() }
+    local weights, guild = ns.Weights(), ns.testing or IsInGuild()
+    return { penalty = ns.db.penalty, seconds = ns.db.seconds, reserved = ns.db.reserved, history = ns.HistoryLimit(),
+        debtRule = guild and weights.debtRule or 0, debtLimit = weights.debtLimit, debtMinus = weights.debtMinus,
+        debtCap = guild and weights.debtCap or 0 }
 end
 
 local function SendRules()
     local rules = ns.MyRules()
-    ns.Send("PACT", rules.penalty, rules.seconds, rules.reserved, rules.history)
+    ns.Send("PACT", rules.penalty, rules.seconds, rules.reserved, rules.history, rules.debtRule, rules.debtLimit, rules.debtMinus, rules.debtCap)
 end
 
 --- Changes whenever a rule changes, so an old "yes" stops counting.
 function ns.RulesVersion(rules)
-    return table.concat({ rules.penalty, rules.seconds, rules.reserved, rules.history or 0 }, "/")
+    return table.concat({ rules.penalty, rules.seconds, rules.reserved, rules.history or 0, rules.debtRule or 0,
+        rules.debtLimit or 0, rules.debtMinus or 0, rules.debtCap or 0 }, "/")
 end
 
 function ns.HasAccepted(name)
@@ -88,6 +92,7 @@ end
 --- You: agree to the rules the leader sent.
 function ns.AcceptOffer()
     if not ns.offer then return end
+    ns.Sound("pen")
     ns.Accept(ns.Me())
     ns.Send("ACCEPT", ns.RulesVersion(ns.offer))
 end
@@ -113,9 +118,10 @@ function ns.StartPact()
     end)
     ns.On("READY_CHECK_FINISHED", function() ns.pactCheck = 0 end)
 
-    ns.Receive("PACT", function(sender, penalty, seconds, reserved, history)
+    ns.Receive("PACT", function(sender, penalty, seconds, reserved, history, debtRule, debtLimit, debtMinus, debtCap)
         if sender ~= ns.Leader() or (ns.guild[sender] and not ns.RealCan(sender, "loot")) then return end
-        ns.offer = { penalty = tonumber(penalty) or 0, seconds = tonumber(seconds) or 30, reserved = reserved or "", history = tonumber(history) or 0, from = sender }
+        ns.offer = { penalty = tonumber(penalty) or 0, seconds = tonumber(seconds) or 30, reserved = reserved or "", history = tonumber(history) or 0,
+            debtRule = tonumber(debtRule) or 0, debtLimit = tonumber(debtLimit) or 0, debtMinus = tonumber(debtMinus) or 0, debtCap = tonumber(debtCap) or 0, from = sender }
         ns.pactCheck = GetTime() + 60
         if not ns.HasAccepted(ns.Me()) then ns.ShowPactWindow() else ns.Send("ACCEPT", ns.RulesVersion(ns.offer)) end
         ns.Changed()

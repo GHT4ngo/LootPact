@@ -54,13 +54,14 @@ end
 
 --- The best place an item has for a class: rank, spec, which list.
 --- Also returns whether there was a list to look in at all.
-function ns.FindOutside(class, id)
+function ns.FindOutside(class, id, only)
     if not ns.HasOneForAll() or type(OneForAll_API.GetBisRank) ~= "function" then return nil end
+    local wanted = only and ((SPEC[class] or {})[ns.SPECS[class][only]] or ns.SPECS[class][only])
     for _, source in ipairs(ns.OUTSIDE) do
         local key, best = source.key .. id, nil
         ranks[key] = ranks[key] or Ask("GetBisRank", id, source.key) or {}
         for _, entry in ipairs(ranks[key]) do
-            if entry.class == class and (not best or entry.rank < best.rank) then best = entry end
+            if entry.class == class and (not only or entry.spec == wanted) and (not best or entry.rank < best.rank) then best = entry end
         end
         if best then
             local name = best.spec

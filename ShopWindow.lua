@@ -5,6 +5,7 @@ local _, ns = ...
 local ROWS, LEFT, WIDTH = 7, 62, 830
 local window, sheet, rows, tabs, fields = nil, nil, {}, {}, {}
 local view, offset, picked, lots, loaded = "buy", 0, nil, 1, nil
+local Draw
 
 local STATES = {
     waiting = { buy = "Ready to collect", sell = "Waiting for goods" },
@@ -21,6 +22,11 @@ local function OpenOrders()
         if order.state == "waiting" and (ns.Can("orders") or ns.Name(order.name) == ns.Me()) then count = count + 1 end
     end
     return count
+end
+
+local function Coins(copper)
+    if copper >= 10000 then return ("%dg %ds"):format(copper / 10000, copper / 100 % 100) end
+    return ("%ds %dc"):format(copper / 100, copper % 100)
 end
 
 --- Lists ------------------------------------------------------------------------
@@ -98,7 +104,7 @@ function LISTS.manage()
         local held = (state.held[item.id] or 0) - (state.taken[item.id] or 0)
         table.insert(list, {
             key = item.id, item = item.id, data = item,
-            note = (state.vault[item.id] or 0) .. " in stock" .. (held > 0 and ", " .. held .. " promised" or "")
+            note = (ns.AuctionPrice(item.id) and "AH " .. Coins(ns.AuctionPrice(item.id)) .. ", " or "") .. (state.vault[item.id] or 0) .. " in stock" .. (held > 0 and ", " .. held .. " promised" or "")
                 .. (item.most > 0 and ", buys up to " .. item.most or ""),
             right = item.sellPrice > 0 and "Sells " .. item.sellLot .. " for " .. item.sellPrice or "Not for sale",
             small = item.buyPrice > 0 and "Buys " .. item.buyLot .. " for " .. item.buyPrice or "Doesn't buy",
@@ -180,7 +186,7 @@ end
 function DETAILS.orders(entry)
     local order = entry.data
     if not order then
-        sheet.body:SetText("This is sent as soon as an officer with LootPact is online.")
+        sheet.body:SetText("This is sent as soon as an officer with this addon is online.")
         return
     end
     local mine, buy = ns.Name(order.name) == ns.Me(), order.kind == "buy"
@@ -197,11 +203,6 @@ function DETAILS.orders(entry)
 end
 
 local function Number(key) return math.max(0, math.floor(tonumber(fields[key]:GetText()) or 0)) end
-
-local function Coins(copper)
-    if copper >= 10000 then return ("%dg %ds"):format(copper / 10000, copper / 100 % 100) end
-    return ("%ds %dc"):format(copper / 100, copper % 100)
-end
 
 --- What the boxes say, with a warning if the prices make no sense.
 local function Advice()
@@ -222,9 +223,10 @@ function DETAILS.manage(entry)
         for _, key in ipairs({ "sellLot", "sellPrice", "buyLot", "buyPrice", "most" }) do fields[key]:SetText(tostring(item[key])) end
         fields.stock:SetText(tostring(entry.count or state.vault[id] or 0))
     end
-    sheet.form:Show()
-    local auction = ns.AuctionPrice(id)
-    sheet.advice:SetText(Advice() or auction and "Auction house: " .. Coins(auction) .. " each" or "")
+    local auction, lot = ns.AuctionPrice(id), math.max(1, Number("sellLot"))
+    sheet.auction:SetText(auction and "Auction house: " .. Coins(auction) .. " each" .. (lot > 1 and ", " .. Coins(auction * lot) .. " for " .. lot or "")
+        or Auctionator and "Auction house: not seen yet. Do a scan with Auctionator." or "Auction house: needs the addon Auctionator.")
+    sheet.advice:SetText(Advice() or "")
     local fine = (Number("sellPrice") > 0 or Number("buyPrice") > 0)
         and not (Number("sellPrice") > 0 and Number("sellLot") == 0) and not (Number("buyPrice") > 0 and Number("buyLot") == 0)
     Main("Save", fine, function()
@@ -239,7 +241,7 @@ function DETAILS.manage(entry)
     end
 end
 
-local function Draw()
+function Draw()
     if not window:IsShown() then return end
     local admin, state = ns.Can("shop"), ns.State()
     if view == "manage" and not admin then view, picked = "buy", nil end
@@ -260,7 +262,8 @@ local function Draw()
     sheet.main:Hide()
     sheet.second:Hide()
     sheet.stepper:Hide()
-    sheet.form:Hide()
+    -- Hiding a field takes the cursor out of it, so only do that when it has to go.
+    sheet.form:SetShown(view == "manage" and entry ~= nil)
     sheet.body:SetText("")
     sheet.icon:SetItem(entry and "item:" .. entry.item or nil)
     sheet.name:SetText(entry and ns.ItemName(entry.item) or view == "manage" and "Add an item" or "Pick something")
@@ -334,9 +337,9 @@ local function BuildField(key, label, x, y, width)
     ns.Fill(box, "BACKGROUND", 0.05, 0.03, 0.02, 0.92):SetAllPoints()
     ns.Border(box, 1, 0.55, 0.38, 0.14)
     box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-    box:SetScript("OnEditFocusLost", function() ns.Changed() end)
-    box:SetScript("OnTextChanged", function(_, typed) if typed then ns.Changed() end end)
+    box:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+    box:SetScript("OnEditFocusLost", function(self) self:HighlightText(0, 0) end)
+    box:SetScript("OnTextChanged", function(_, typed) if typed then Draw() end end)
     if label then
         local text = ns.Text(sheet.form, 16, ns.INK)
         text:SetPoint("TOPLEFT", 32, y - 7)
@@ -402,10 +405,17 @@ local function BuildSheet()
     BuildField("stock", "In stock now", 264, -314, 90)
     BuildField("most", "Stop buying at", 264, -358, 90)
     local hint = ns.Text(sheet.form, 14, ns.INK)
-    hint:SetPoint("TOPLEFT", 32, -398)
-    hint:SetText("0 = never stop")
+    hint:SetPoint("TOPLEFT", 32, -392)
+    hint:SetText("0 = never stop. Tab or Enter: next field.")
+    sheet.auction = ns.Text(sheet.form, 15, ns.INK)
+    sheet.auction:SetPoint("TOPLEFT", 32, -414)
+    sheet.auction:SetWidth(328)
+    sheet.auction:SetJustifyH("LEFT")
+    ns.TabThrough({ fields.sellLot, fields.sellPrice, fields.buyLot, fields.buyPrice, fields.stock, fields.most }, function()
+        if sheet.main:IsEnabled() then sheet.main.action() end
+    end)
     sheet.advice = ns.Text(sheet.form, 15, ns.RED_INK)
-    sheet.advice:SetPoint("TOPLEFT", 32, -426)
+    sheet.advice:SetPoint("TOPLEFT", 32, -452)
     sheet.advice:SetWidth(328)
     sheet.advice:SetJustifyH("LEFT")
 

@@ -52,12 +52,12 @@ function ns.BestCount(list, place) return list.best or PLACE[place][3] or 1 end
 --- How good an item is for a class: the best place it has on any of its lists.
 --- Returns position, spec name, whether that counts as best, and whether the
 --- class has a list for this slot at all, and if the rest are in order.
-function ns.FindOnLists(class, link)
+function ns.FindOnLists(class, link, only)
     local first, second = ns.PlaceOf(link)
     local id, best, where, isBest, any, ranked = ItemID(link), nil, nil, false, false, true
     if not first or not ns.SPECS[class or ""] then return nil end
     for spec, name in ipairs(ns.SPECS[class]) do
-        for _, place in ipairs({ first, second }) do
+        for _, place in ipairs((not only or only == spec) and { first, second } or {}) do
             for position, item in ipairs(ns.List(class, spec, place)) do
                 any = true
                 local isTop = position <= ns.BestCount(ns.List(class, spec, place), place)
