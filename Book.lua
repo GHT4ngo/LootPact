@@ -176,6 +176,11 @@ local APPLY = {
         end
     end,
     S = function(state, _, key, value) state.settings[key] = value end,
+    -- A fresh start. What the guild has set up stays: prices, rules, ranks, lists.
+    Z = function(state)
+        for _, key in ipairs({ "balances", "vault", "held", "taken", "coming", "arrived", "orders", "list", "raids", "since", "won" }) do state[key] = {} end
+        state.weeks, state.anchor, state.countedAt, state.countedBy = 0, nil, nil, nil
+    end,
     -- Ranks: a person's rank, and whether a rank has a right.
     P = function(state, _, name, role) state.people[name] = tonumber(role) end,
     F = function(state, _, role, right, on) state.rights[role .. right] = on == "1" end,
@@ -265,14 +270,15 @@ function ns.Write(kind, ...)
     -- One list per character. The number tells two installations apart.
     local me = ns.Full(ns.Me())
     ns.db.authors[me] = ns.db.authors[me] or me .. "." .. ("%04x"):format(math.random(0, 65535))
-    local author = ns.db.authors[me]
+    local author = ns.live and ns.live.author or ns.db.authors[me]
     for index, field in ipairs(fields) do fields[index] = tostring(field):gsub("[\t\n]", " ") end
     local stream = book.streams[author] or {}
     local last = stream[#stream] and tonumber(stream[#stream]:match("^%d+")) or 0
     local text = table.concat({ math.max(ns.Now(), last), kind, unpack(fields) }, "\t")
     local seq = #stream + 1
     local _, entry = ns.Store_Note(book, author, seq, text)
-    if not ns.testing then ns.SendGuild("LOG", author, seq, text) end
+    if ns.live then ns.ShareNote(author, seq, text) elseif not ns.testing then ns.SendGuild("LOG", author, seq, text) end
+    ns.NoteClear(entry)
     ns.Announce(entry)
     ns.Changed()
     return true
@@ -295,6 +301,30 @@ function ns.WriteList(kind, first, list, step)
         size = size + length
     end
     if #part > #first then ns.Write(kind, unpack(part)) end
+end
+
+--- Fresh start -------------------------------------------------------------
+
+--- The guild was wiped clean: forget your own copies of the old nights too.
+function ns.NoteClear(entry)
+    if ns.testing or not entry or entry.kind ~= "Z" or entry.at <= (ns.db.cleared or 0) then return end
+    ns.db.cleared = entry.at
+    ns.db.wins, ns.db.lastWin, ns.db.raids, ns.db.raid = {}, nil, {}, nil
+    ns.Print(ns.Name(entry.by) .. " cleared everything. All DKP starts from 0.")
+end
+
+function ns.AskClear()
+    if ns.testing then return ns.Print("This is only a test. Press Stop test first if you want to clear the real DKP.") end
+    if not IsInGuild() or ns.RealRole(ns.Me()) < 3 then return ns.Print("Only a Leader can clear the guild's DKP.") end
+    if ns.db.raid and ns.db.raid.state ~= "approved" then return ns.Print("End your raid and approve it first.") end
+    StaticPopupDialogs.LOOTPACT_CLEAR = StaticPopupDialogs.LOOTPACT_CLEAR or {
+        text = "Clear everything for the whole guild?\n\nAll DKP, raids, attendance, loot history and shop orders and stock are wiped. Shop prices, settings, ranks and best in slot lists stay.\n\nThis can't be undone. Write CLEAR to do it.",
+        button1 = ACCEPT, button2 = CANCEL, hasEditBox = true, timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+        OnAccept = function(self)
+            if strtrim(self:GetEditBox():GetText()):upper() == "CLEAR" then ns.Write("Z", 1) else ns.Print("Nothing was cleared.") end
+        end,
+    }
+    StaticPopup_Show("LOOTPACT_CLEAR")
 end
 
 --- Weekly decay ------------------------------------------------------------

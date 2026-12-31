@@ -130,6 +130,7 @@ local function Take(author, seq, text, quiet)
         early[author][seq] = text
         return Hello(2 + math.random() * 6)
     end
+    ns.NoteClear(entry)
     if entry and not quiet and not ns.testing then ns.Announce(entry) end
     local waiting = early[author] and early[author][seq + 1]
     if waiting then

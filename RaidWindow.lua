@@ -92,6 +92,9 @@ local function DrawRaid(raid, list)
                 or raid.looter == entry.name and "Loot leader" or member.late and "Came late"
                 or raid.state ~= "running" and not member.stayed and "Left early" or "On time")
             cells[1]:SetText(ns.Clock(member.seconds + (member.benched or 0)))
+            row.sit:SetShown(ns.IsLeader() and ns.Can("raid") and back == 0 and raid.state == "running")
+            row.sit.label:SetText(member.bench and "Call in" or "Bench")
+            row.sit:Mark(member.bench ~= nil)
             Share(cells[2], member.flask, member.flaskOf)
             Share(cells[3], member.elixir or 0, member.flaskOf)
             Share(cells[4], member.boost or 0, member.flaskOf)
@@ -184,7 +187,7 @@ local function Draw()
     chips[4]:Set((raid and #raid.loot or 0) .. " items", "handed out")
     for _, chip in ipairs(chips) do chip:Plain(checking) end
     if checking then
-        window.subtitle:SetText(ns.testing and "Practice, only you see this" or IsInGroup() and "Who has the addons that make everything work" or "Only you, until you join a group")
+        window.subtitle:SetText(ns.testing and ns.TestText() or IsInGroup() and "Who has the addons that make everything work" or "Only you, until you join a group")
         for number, chip in ipairs(chips) do
             local good, all = 0, 0
             for _, entry in ipairs(list) do
@@ -236,7 +239,7 @@ local function Draw()
     window.group:SetShown(leading and state ~= "old")
     window.group:Style(true, false, true)
     window.group.label:SetText("For: " .. ns.GroupText(ns.RaidGroup()))
-    window.bench:SetShown(leading and (state == "running" or state == "review"))
+    window.bench:SetShown(leading and state ~= "old")
     window.bench:Style(true, false, true)
     window.again:SetShown(checking)
     window.again:Style(true, false, true)
@@ -331,6 +334,24 @@ function ns.CreateRaidWindow()
         row:SetPoint("TOPLEFT", 14, -38 - (index - 1) * 68)
         row.name:SetPoint("TOPLEFT", 20, -10)
         row.note:SetPoint("BOTTOMLEFT", 20, 9)
+        local sit = CreateFrame("Button", nil, row)
+        sit:SetSize(82, 28)
+        sit:SetPoint("LEFT", 334, 0)
+        local fill = ns.Fill(sit, "BACKGROUND", 0.1, 0.07, 0.06)
+        fill:SetAllPoints()
+        local Frame = ns.Border(sit, 1, 0.6, 0.44, 0.18)
+        sit.label = ns.Text(sit, 15)
+        sit.label:SetPoint("CENTER")
+        function sit:Mark(on) if on then Frame(1, 0.8, 0.35, 1) else Frame(0.6, 0.44, 0.18, 1) end end
+        sit:SetScript("OnClick", function() ns.SetBench(row.member.name, row.member.class, row.member.bench == nil) end)
+        sit:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText("The bench")
+            GameTooltip:AddLine("For people who are ready but sit out. They earn the bench's DKP while they wait, and bosses don't count for them.", 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        sit:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        row.sit = sit
         row.cells = {}
         for name, columns in pairs(COLUMNS) do
             row.cells[name] = {}
@@ -388,7 +409,7 @@ function ns.CreateRaidWindow()
     window.group.tip = "Who this raid counts for. Everyone: missing it lowers your attendance. Group 1, 2 or 3: it only counts for people who usually raid with that group, and for those who help out. Click to change."
     window.group:SetPoint("TOPLEFT", LEFT + 404, -708)
     window.bench = ns.Button(window, 290, "Bench and no-shows", nil, function() ns.OpenRoster() end)
-    window.bench.tip = "Pick someone in the guild who is waiting for a place, or who never came."
+    window.bench.tip = "Pick anyone in the guild: who waits for a place, or who never came. You can do it before the raid starts too."
     window.bench:SetPoint("TOPRIGHT", window, "TOPLEFT", LEFT + WIDTH - 302, -708)
     window.again = ns.Button(window, 220, "Check again", nil, ns.AskAddons)
     window.again:SetPoint("TOPLEFT", LEFT, -708)

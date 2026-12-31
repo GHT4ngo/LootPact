@@ -61,7 +61,7 @@ function ns.CheckAddons()
     for index, person in ipairs(ns.Group()) do
         local me = person.name == ns.Me()
         local version = me and ns.VERSION or ns.users[person.name]
-        if ns.testing and not me and not person.merc then
+        if ns.Solo() and not me and not person.merc then
             -- A pretend raid with a bit of everything.
             version = index % 5 == 0 and "0.9.2" or index % 7 ~= 0 and ns.VERSION or nil
             ns.helpers[person.name] = version and { index % 3 == 0 and MISSING or WORKS, index % 4 == 0 and OFF or WORKS, WORKS } or nil

@@ -53,7 +53,7 @@ function ns.ItemPrice(link)
     local _, _, quality, level, _, _, _, _, slot = C_Item.GetItemInfo(link)
     if not quality then return nil end
     level = C_Item.GetDetailedItemLevelInfo(link) or level
-    return ns.CalculatePrice(level, quality, slot, ns.db.priceScale), false
+    return ns.CalculatePrice(level, quality, slot), false
 end
 
 --- Rounds -----------------------------------------------------------------
@@ -147,7 +147,7 @@ function ns.Choose(tier)
     local max = ns.CHOICES[ns.round.tied and 1 or tier].max
     ns.Sound("dice")
     -- Practising in a real group: don't bother the others with your roll.
-    if ns.testing and IsInGroup() then return ns.TakeRoll(ns.Me(), math.random(1, max), 1, max) end
+    if ns.Solo() and IsInGroup() then return ns.TakeRoll(ns.Me(), math.random(1, max), 1, max) end
     RandomRoll(1, max)
 end
 
@@ -163,7 +163,7 @@ end
 function ns.TakeRoll(name, roll, low, high)
     local round = ns.round
     if not round or round.state ~= "rolling" or not name then return end
-    if not ns.testing and not ns.Member(name) then return end
+    if not ns.Solo() and not ns.Member(name) then return end
     local tier = ns.TierFromRoll(low, high)
     if not tier then return end
     if round.tied then
@@ -311,7 +311,7 @@ function ns.StartRolls()
     ns.On("CHAT_MSG_SYSTEM", function(text)
         if not ns.Known(text) then return end
         local name, roll, low, high = text:match(rollPattern)
-        if name and not (ns.testing and ns.Name(name) ~= ns.Me()) then ns.TakeRoll(ns.Name(name), tonumber(roll), tonumber(low), tonumber(high)) end
+        if name and not (ns.Solo() and ns.Name(name) ~= ns.Me()) then ns.TakeRoll(ns.Name(name), tonumber(roll), tonumber(low), tonumber(high)) end
     end)
 
     C_Timer.NewTicker(0.1, function()
@@ -382,6 +382,8 @@ function ns.StartRolls()
     ns.On("LOOT_OPENED", function()
         if not IsInGroup() then return end
         if C_PartyInfo.GetLootMethod() ~= Enum.LootMethod.Masterlooter then return end
+        -- Real loot never goes into a test with others: it would be given away for real.
+        if ns.live then return ns.Print("You are testing, so this loot isn't put up for rolls. Stop the test first if it should be.") end
         ns.StopTest()
         if not ns.IsLeader() or not ns.Can("loot") then return end
         if ns.round and ns.round.state ~= "done" then return end

@@ -1,3 +1,11 @@
+## 0.11.0
+
+- Test with real people: `/pact dev`, then Test with group. Everyone who joins shares a test book, and all of it is gone when the test ends.
+- Prices for every slot, shared by the whole guild: Settings, Prices.
+- Bench anyone, mercs too, from the raid page or the guild page. Also before the raid starts.
+- The guild page has lists for raiders, trials, alts and mercs.
+- `/pact clear` lets the guild master wipe DKP, raids, loot and orders for a fresh start.
+
 ## 0.10.0
 
 - New name: Sanitarium Raid Council. The folder is still called LootPact, so your settings stay.

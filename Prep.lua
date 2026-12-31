@@ -137,7 +137,7 @@ function ns.StartPrep()
         C_Timer.After(1, function()
             local used = 0
             for id, count in pairs(before) do used = used + math.max(0, count - ns.Plain(C_Item.GetItemCount(id), count)) end
-            if ns.testing then return end
+            if ns.Solo() then return end
             ns.TakePotions(ns.Me(), used, true)
             ns.Send("POTIONS", used)
         end)

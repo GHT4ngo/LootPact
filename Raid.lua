@@ -48,18 +48,23 @@ local function Sample()
     if passed > 900 and not ns.testing then passed = 0 end
     raid.last = ns.Now()
     raid.seconds = raid.seconds + passed
+    local here = {}
     for _, person in ipairs(ns.Group()) do
+        here[person.name] = true
         local member = raid.members[person.name]
         if not member or member.noShow then
             Join(raid, person)
-        elseif person.online then
-            member.seconds = member.seconds + passed
+        elseif member.bench == "raid" then
+            -- Benched while standing in the raid: that lasts until you say so.
+            if person.online then member.benched = (member.benched or 0) + passed end
+        else
+            if person.online then member.seconds = member.seconds + passed end
+            -- Called in from outside, so no longer on the bench.
+            member.bench = nil
         end
-        -- Called in from the bench.
-        if member then member.bench = nil end
     end
-    for _, member in pairs(raid.members) do
-        if member.bench then member.benched = (member.benched or 0) + passed end
+    for name, member in pairs(raid.members) do
+        if member.bench and not here[name] then member.bench, member.benched = true, (member.benched or 0) + passed end
     end
     NoteRoles(raid)
 end
@@ -71,7 +76,7 @@ function ns.StartRaid()
     local store = ns.Store()
     if store.raid and store.raid.state ~= "approved" then return end
     if not ns.Need("raid") then return end
-    local zone = ns.testing and "Practice raid" or GetInstanceInfo() or "Raid"
+    local zone = ns.live and "Test raid" or ns.testing and "Practice raid" or GetInstanceInfo() or "Raid"
     store.raid = {
         zone = zone, group = store.group, started = ns.Now(), last = ns.Now(), seconds = 0, state = "running",
         members = {}, loot = {}, kills = 0, wipes = 0, fights = {},
@@ -79,6 +84,10 @@ function ns.StartRaid()
     -- A new night: nobody has won anything yet. Accepted rules still count.
     if ns.testing then ns.testWins = {} else ns.db.wins, ns.db.lastWin = {}, nil end
     for _, person in ipairs(ns.Group()) do Join(store.raid, person) end
+    -- Whoever was put on the bench beforehand.
+    local waiting = store.bench or {}
+    store.bench = nil
+    for name, class in pairs(waiting) do ns.SetBench(name, class ~= "" and class or nil, true) end
     NoteRoles(store.raid)
     if not ns.testing then ns.LearnConsumables() end
     ns.Sound("gateopen")
@@ -108,22 +117,41 @@ end
 
 --- Someone who is ready to step in, but doesn't have a place right now.
 function ns.SetBench(name, class, on)
-    local raid = ns.Store().raid
-    if not raid or raid.state ~= "running" or not ns.Need("raid") or ns.Member(name) then return end
+    if not ns.Need("raid") then return end
+    local store = ns.Store()
+    local raid = store.raid
+    if raid and raid.state == "review" then return ns.Print("The raid has ended. Approve the points first.") end
+    if not raid or raid.state == "approved" then
+        -- No raid yet: they are on the bench from the start of the next one.
+        store.bench = store.bench or {}
+        store.bench[name] = on and (class or "") or nil
+        return ns.Changed()
+    end
     Sample()
-    local member = raid.members[name]
+    local member, inside = raid.members[name], ns.Member(name) ~= nil
     if on then
         -- Nobody on the bench is late: they were ready, there just wasn't room.
-        if not member or member.noShow then
-            member = Join(raid, { name = name, class = class }, false)
+        if not member or member.noShow then 
+            local person = ns.Member(name)
+            local merc = person and person.merc
+            if not person then for _, known in ipairs(ns.Mercs()) do merc = merc or known.name == name end end
+            member = Join(raid, { name = name, class = class, merc = merc }, false)
             member.onTime = ns.Now() - raid.started <= LATE_AFTER
         end
-        member.bench = true
-    elseif member then
+        member.bench = inside and "raid" or true
+    elseif member and member.bench then
         member.bench = nil
-        if member.seconds == 0 and member.benched < 60 then raid.members[name] = nil end
+        if not inside and member.seconds == 0 and member.benched < 60 then raid.members[name] = nil end
     end
     ns.Changed()
+end
+
+--- On the bench now, or from the start of the next raid?
+function ns.IsBenched(name)
+    local store = ns.Store()
+    local raid = store.raid
+    if not raid or raid.state == "approved" then return store.bench ~= nil and store.bench[name] ~= nil end
+    return raid.members[name] ~= nil and raid.members[name].bench ~= nil
 end
 
 --- Someone who had signed up and never came.
@@ -186,7 +214,7 @@ function ns.ApproveRaid()
         if not member.merc then
             local time = member.seconds + (member.benched or 0)
             table.insert(here, ns.Full(name))
-            table.insert(here, member.noShow and "n" or member.seconds == 0 and (member.benched or 0) > 0 and "b"
+            table.insert(here, member.noShow and "n" or (member.benched or 0) > member.seconds and "b"
                 or raid.seconds == 0 and 100 or math.min(100, math.floor(time / raid.seconds * 100 + 0.5)))
         end
     end
@@ -255,7 +283,8 @@ local function StartPull(name)
     pull = { name = name, buffs = {}, there = {}, deaths = {}, time = GetTime() }
     dead = {}
     for _, person in ipairs(ns.Group()) do
-        pull.there[person.name] = person.online
+        -- Sitting out counts neither the kill nor the missing flask.
+        pull.there[person.name] = person.online and not ns.IsBenched(person.name)
         local buffs = seen[person.name]
         -- Older than two minutes is a guess, so that pull isn't held against anyone.
         if buffs and GetTime() - buffs.at < 120 then pull.buffs[person.name] = buffs end
@@ -301,18 +330,23 @@ function ns.StartRaidLog()
 
     if db.raid and db.raid.state == "running" then ns.LearnConsumables() end
 
+    -- Real, or a test with real people. Alone, the test tools make it all up.
+    local function Running()
+        local raid = ns.Store().raid
+        return not ns.Solo() and raid and raid.state == "running"
+    end
     ns.On("ENCOUNTER_START", function(_, name)
-        if not ns.testing and db.raid and db.raid.state == "running" then StartPull(name) end
+        if Running() then StartPull(name) end
     end)
     ns.On("ENCOUNTER_END", function(encounter, _, _, _, success)
-        if not pull or ns.testing then return end
+        if not pull or ns.Solo() then return end
         local fight = pull
         pull = nil
         local record = ns.CountPull(fight, success == 1)
         if record then ns.ReadFight(record, encounter, fight.time) end
     end)
     C_Timer.NewTicker(0.5, function()
-        if not pull or ns.testing then return end
+        if not pull or ns.Solo() then return end
         for _, person in ipairs(ns.Group()) do
             local now = UnitIsDeadOrGhost(person.unit)
             if ns.Known(now) then
@@ -322,11 +356,11 @@ function ns.StartRaidLog()
         end
     end)
     C_Timer.NewTicker(10, function()
-        if ns.testing or not db.raid or db.raid.state ~= "running" then return end
+        if not Running() then return end
         Sample()
         ScanBuffs()
         ns.Changed()
     end)
-    ns.On("GROUP_ROSTER_UPDATE", function() if not ns.testing then Sample() end end)
-    ns.On("READY_CHECK", function() if not ns.testing and db.raid and db.raid.state == "running" then ScanBuffs() end end)
+    ns.On("GROUP_ROSTER_UPDATE", function() if not ns.Solo() then Sample() end end)
+    ns.On("READY_CHECK", function() if Running() then ScanBuffs() end end)
 end

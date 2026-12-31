@@ -11,8 +11,12 @@ ns.POINT_DEFAULTS = {
     histFull = 10, histItem = 5, histWeeks = 4, histRaids = 3, histBench = 100, herePart = 50,
     regular = 0, regularShare = 75, streak = 0, streakMax = 10,
     decay = 10, cap = 1500,
+    -- Prices. What each slot costs comes from ns.PRICE_SLOTS.
+    priceScale = 100, offspecPercent = 25, costRare = 60, costLevel = 66, costDouble = 16,
     debtRule = 1, debtLimit = -200, debtMinus = 20, debtCap = 0, debtForgive = 0,
 }
+
+for _, info in ipairs(ns.PRICE_SLOTS) do ns.POINT_DEFAULTS[info[1]] = info[3] end
 
 -- What can happen to the rolls of someone in debt. The number that is saved is
 -- the place in this list minus one.

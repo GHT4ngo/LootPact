@@ -123,7 +123,7 @@ local function Draw()
     window.more:SetText("")
     if view == "people" then DrawPeople() elseif view == "rights" then DrawRights() elseif view == "ranks" then DrawRanks() else DrawHistory() end
     DrawSheet()
-    window.subtitle:SetText(ns.testing and "Practice, only you see this" or "Only people with the right \"Rank people\" see this page")
+    window.subtitle:SetText(ns.testing and ns.TestText() or "Only people with the right \"Rank people\" see this page")
 end
 
 function ns.CreateAdminWindow()

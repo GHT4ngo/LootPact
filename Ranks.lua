@@ -24,8 +24,44 @@ ns.GUILD_PRESETS = {
 }
 ns.titles = {}     -- [guild rank] = its name
 
+-- Which list each of those ranks belongs in on the guild page.
+local KINDS = {
+    Sanitarium = { warden = "raider", ["medical staff"] = "raider", insane = "raider", unmedicated = "trial", undiagnosed = "alt", ["officer alt"] = "alt" },
+}
+-- Other guilds: words in the name of the rank that give it away.
+local WORDS = { { "alt", "alt" }, { "twink", "alt" }, { "trial", "trial" }, { "initiate", "trial" }, { "recruit", "trial" }, { "social", "trial" }, { "friend", "trial" }, { "casual", "trial" } }
+
+--- "raider", "trial", "alt" or "merc".
+function ns.KindOf(person)
+    if person.merc then return "merc" end
+    local title = strtrim(person.title or ""):lower()
+    local known = not ns.Solo() and IsInGuild() and KINDS[ns.Plain(GetGuildInfo("player"), "")]
+    if known and known[title] then return known[title] end
+    for _, word in ipairs(WORDS) do
+        if (" " .. title .. " "):find("%A" .. word[1] .. "s?%A") then return word[2] end
+    end
+    return "raider"
+end
+
+--- Mercs we know of: in the group now, on the bench, or in one of the last raids.
+function ns.Mercs()
+    local list, seen, store = {}, {}, ns.Store()
+    local function Add(name, class, online)
+        if seen[name] or ns.guild[name] and not ns.Solo() then return end
+        seen[name] = true
+        table.insert(list, { name = name, class = class, merc = true, online = online or false, role = 0 })
+    end
+    for _, person in ipairs(ns.Group()) do if person.merc then Add(person.name, person.class, person.online) end end
+    local raids = { store.raid }
+    for index = #store.raids, math.max(1, #store.raids - 4), -1 do table.insert(raids, store.raids[index]) end
+    for _, raid in ipairs(raids) do
+        for name, member in pairs(raid.members) do if member.merc then Add(name, member.class) end end
+    end
+    return list
+end
+
 local function Preset(rank, state)
-    if (ns.testing and state == ns.State()) or not IsInGuild() then return nil end
+    if (ns.Solo() and state == ns.State()) or not IsInGuild() then return nil end
     local known = ns.GUILD_PRESETS[ns.Plain(GetGuildInfo("player"), "")]
     if not known then return nil end
     local title = ns.titles[rank] or ns.Plain(GuildControlGetRankName(rank + 1), "")
@@ -41,7 +77,7 @@ function ns.RoleOfRank(rank, state)
 end
 
 local function GuildRank(name)
-    if ns.testing then return ns.PretendRank(name) end
+    if ns.Solo() then return ns.PretendRank(name) end
     return ns.RealGuildRank(name)
 end
 
@@ -63,6 +99,13 @@ end
 
 function ns.Role(name)
     if not ns.testing then return ns.RealRole(name) end
+    if ns.live then
+        -- Real ranks, except that whoever runs the test may do everything in it.
+        if name == ns.Me() and ns.testRole then return ns.testRole end
+        if name == ns.live.host then return 3 end
+        local rank = ns.RealGuildRank(name)
+        return ns.State().people[ns.Full(name)] or (rank and ns.RoleOfRank(rank, ns.State()) or 0)
+    end
     if name == ns.Me() then return ns.testRole or 3 end
     return ns.State().people[ns.Full(name)] or ns.RoleOfRank(GuildRank(name), ns.State())
 end
@@ -113,6 +156,7 @@ function ns.MayWrite(name, kind, fields)
         local role = tonumber(fields[2]) or ns.RoleOfRank(ns.RealGuildRank(who), ns.State(ns.RealBook()))
         return RealCan(name, "admin") and ns.MayRank(name, who, role, ns.RealRole)
     end
+    if kind == "Z" then return ns.RealRole(name) == 3 end
     if kind == "F" then return RealCan(name, "admin") and (tonumber(fields[1]) or 3) < ns.RealRole(name) end
     if kind == "S" then
         local key = fields[1] or ""
@@ -153,7 +197,7 @@ end
 --- The guild's own ranks, highest first: { rank, name, count }.
 function ns.GuildRanks()
     local list, byRank = {}, {}
-    if ns.testing then
+    if ns.Solo() then
         for index, title in ipairs(ns.PRETEND_RANKS) do byRank[index - 1] = { rank = index - 1, name = title, count = 0 } end
     else
         for index = 1, IsInGuild() and GuildControlGetNumRanks() or 0 do
@@ -180,7 +224,7 @@ end
 --- Everyone on the page: the guild, or the pretend raid.
 function ns.People()
     local list = {}
-    if ns.testing then
+    if ns.Solo() then
         for _, person in ipairs(ns.PretendGroup()) do
             if not person.merc then
                 table.insert(list, { name = person.name, class = person.class, online = true, title = ns.PRETEND_RANKS[GuildRank(person.name) + 1] })
@@ -244,7 +288,12 @@ local NAMES = {
     debtLimit = "debt starts at", debtMinus = "debt, minus on rolls", debtCap = "loot can't take you below", debtForgive = "debt forgiven each week, %",
 }
 
+for key, name in pairs({ priceScale = "all prices, %", offspecPercent = "off spec costs, %", costRare = "rare items cost, %",
+    costLevel = "prices are for item level", costDouble = "price doubles every, item levels" }) do NAMES[key] = name end
+for _, info in ipairs(ns.PRICE_SLOTS) do NAMES[info[1]] = "price, " .. info[2]:lower() end
+
 local TELL = {
+    Z = function() return "Cleared everything for a fresh start" end,
     E = function(f)
         local names = (#f - 1) / 2
         return "Raid points for " .. names .. (names == 1 and " raider" or " raiders"), "raid"

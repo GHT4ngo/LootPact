@@ -320,7 +320,7 @@ local function DrawControls(link, round, standing)
     end
 
     local leader = round and round.leader ~= me and "Loot by " .. round.leader or nil
-    local count = ns.testing and "Practice, only you see this" or leader
+    local count = ns.testing and ns.TestText() or leader
         or (#ns.loot > 1 and #ns.loot .. " items left" or "Last item")
     if round and round.winner then count = round.winner .. " won this" end
     window.subtitle:SetText(count)

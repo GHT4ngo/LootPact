@@ -12,33 +12,47 @@ ns.CHOICES = {
 
 --- Price ------------------------------------------------------------------
 
--- How much of your power each slot carries, compared with a chest piece.
-local SLOT_WEIGHT = {
-    INVTYPE_2HWEAPON = 2,
-    INVTYPE_WEAPON = 1.25, INVTYPE_WEAPONMAINHAND = 1.5, INVTYPE_WEAPONOFFHAND = 0.75,
-    INVTYPE_SHIELD = 0.75, INVTYPE_HOLDABLE = 0.5,
-    INVTYPE_RANGED = 0.5, INVTYPE_RANGEDRIGHT = 0.5, INVTYPE_THROWN = 0.5, INVTYPE_RELIC = 0.5,
-    INVTYPE_HEAD = 1, INVTYPE_CHEST = 1, INVTYPE_ROBE = 1, INVTYPE_LEGS = 1,
-    INVTYPE_TRINKET = 1,
-    INVTYPE_SHOULDER = 0.75, INVTYPE_HAND = 0.75, INVTYPE_WAIST = 0.75, INVTYPE_FEET = 0.75,
-    INVTYPE_WRIST = 0.5, INVTYPE_NECK = 0.5, INVTYPE_CLOAK = 0.5, INVTYPE_FINGER = 0.5,
+-- What an epic of the usual item level costs in each slot: setting, name, price
+-- until the guild changes it, and what the game calls it. A chest is about one
+-- raid night, and the rest follow how much of your power the slot carries.
+ns.PRICE_SLOTS = {
+    { "costHead", "Head", 90, "HEAD" }, { "costNeck", "Neck", 45, "NECK" }, { "costShoulder", "Shoulders", 70, "SHOULDER" },
+    { "costCloak", "Back", 45, "CLOAK" }, { "costChest", "Chest", 90, "CHEST", "ROBE" }, { "costWrist", "Wrists", 45, "WRIST" },
+    { "costHand", "Hands", 70, "HAND" }, { "costWaist", "Waist", 70, "WAIST" }, { "costLegs", "Legs", 90, "LEGS" },
+    { "costFeet", "Feet", 70, "FEET" }, { "costRing", "Ring", 45, "FINGER" }, { "costTrinket", "Trinket", 90, "TRINKET" },
+    { "costTwoHand", "Two-hand weapon", 180, "2HWEAPON" }, { "costMainHand", "Main hand weapon", 135, "WEAPONMAINHAND" },
+    { "costOneHand", "One-hand weapon", 115, "WEAPON" }, { "costOffHand", "Off hand weapon", 70, "WEAPONOFFHAND" },
+    { "costShield", "Shield", 70, "SHIELD" }, { "costHeld", "Held in off hand", 45, "HOLDABLE" },
+    { "costRanged", "Ranged and relics", 45, "RANGED", "RANGEDRIGHT", "THROWN", "RELIC" },
+    { "costOther", "Everything else", 90 },
 }
-local QUALITY_WEIGHT = { [2] = 0.35, [3] = 0.6, [4] = 1, [5] = 2 }
+local SETTING = {}
+for _, info in ipairs(ns.PRICE_SLOTS) do
+    for index = 4, #info do SETTING["INVTYPE_" .. info[index]] = info[1] end
+end
 
-local CHEST_PRICE, CHEST_LEVEL = 90, 66  -- an epic level 66 chest: one raid night
-local DOUBLES_EVERY = 16                 -- item levels until the price has doubled
+--- Whole numbers, and in steps of 5 when they aren't small. Only free if you say so.
+local function Tidy(price)
+    if price <= 0 then return 0 end
+    local step = price >= 20 and 5 or 1
+    return math.max(1, math.floor(price / step + 0.5) * step)
+end
 
---- What an item costs, to the nearest 5 DKP. Never less than 5.
-function ns.CalculatePrice(level, quality, slot, scale)
-    local price = CHEST_PRICE * 2 ^ ((level - CHEST_LEVEL) / DOUBLES_EVERY)
-        * (SLOT_WEIGHT[slot] or 1) * (QUALITY_WEIGHT[quality] or 0.2) * (scale or 100) / 100
-    return math.max(5, math.floor(price / 5 + 0.5) * 5)
+--- What an item costs. `w` is the guild's numbers, unless you want to try others.
+function ns.CalculatePrice(level, quality, slot, w)
+    w = w or ns.Weights()
+    local base = w[SETTING[slot] or "costOther"]
+    local factor = w.priceScale / 100 * (quality == 4 and 1 or quality == 5 and 2 or quality == 3 and w.costRare / 100 or w.costRare / 200)
+    if w.costDouble > 0 then factor = factor * 2 ^ ((level - w.costLevel) / w.costDouble) end
+    -- Exactly what was typed in, for exactly the item it was typed in for.
+    if factor == 1 then return base end
+    return Tidy(base * factor)
 end
 
 --- Off spec wins are cheap: the item would otherwise be thrown away.
 function ns.PriceFor(price, tier, percent)
     if tier ~= 3 then return price end
-    return math.max(5, math.floor(price * (percent or ns.db.offspecPercent) / 500 + 0.5) * 5)
+    return Tidy(price * (percent or ns.Weights().offspecPercent) / 100)
 end
 
 --- Winning ----------------------------------------------------------------

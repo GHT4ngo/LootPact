@@ -11,17 +11,28 @@ local COLUMNS = {
     { "name", "Name" }, { "dkp", "DKP", 452 }, { "share", "Attendance", 586 }, { "items", "Items", 672 }, { "mod", "On rolls", 780 },
 }
 
+local NAMES = { all = "Everyone", group = "In raid", raider = "Raiders", trial = "Trials", alt = "Alts", merc = "Mercs" }
+
+local TIPS = { raider = "Everyone who raids as their main, officers included.", trial = "Trials and socials.", alt = "Alts, officer alts included.",
+    merc = "People from outside the guild who are or were in your raids." }
+
 local function Signed(number) return (number > 0 and "+" or "") .. number end
 local function Tone(number) return number > 0 and ns.GOOD or number < 0 and ns.BAD or ns.DIM end
 
 local function People()
     local list, records, average = {}, ns.Records()
-    for _, person in ipairs(ns.People()) do
-        local here = view == "all" or ns.Member(person.name) ~= nil
+    local everyone = ns.People()
+    for _, merc in ipairs(ns.Mercs()) do table.insert(everyone, merc) end
+    for _, person in ipairs(everyone) do
+        person.kind = ns.KindOf(person)
+        person.label = person.merc and "Merc" or person.title or ""
+        local here = view == "all" or view == person.kind or view == "group" and ns.Member(person.name) ~= nil
         if here and (wanted == "" or person.name:lower():find(wanted, 1, true)) then
             local record = ns.RecordOf(records, person.name)
             person.record, person.dkp = record, ns.Balance(person.name)
             person.share, person.items, person.mod = record.share, record.items, record.mod
+            -- Mercs have no DKP, so they come last whichever way you sort.
+            if person.merc then person.dkp, person.share, person.items, person.mod = -math.huge, -1, -1, -math.huge end
             table.insert(list, person)
         end
     end
@@ -46,12 +57,14 @@ local function DrawSheet(person, average)
     if not person then return end
     local record = person.record
     sheet.title:SetText(person.name)
-    sheet.rank:SetText((person.title or "") .. (person.class and (person.title and ", " or "") .. ns.ClassName(person.class) or ""))
-    sheet.dkp:SetText(person.dkp)
+    sheet.rank:SetText(person.label .. (person.class and (person.label ~= "" and ", " or "") .. ns.ClassName(person.class) or ""))
+    sheet.dkp:SetText(person.merc and "-" or person.dkp)
+    sheet.person = person
     sheet.share:SetText(record.held > 0 and math.floor(record.share * 100 + 0.5) .. "%" or "-")
     sheet.mod:SetText(Signed(record.mod))
     local text
-    if record.held == 0 then text = "Hasn't been in a raid in the last " .. ns.WeeksText() .. "."
+    if person.merc then text = "Not in the guild, so no DKP and nothing extra on rolls. They can still roll, and sit on the bench."
+    elseif record.held == 0 then text = "Hasn't been in a raid in the last " .. ns.WeeksText() .. "."
     else
         text = "In " .. record.been .. " of " .. record.held .. " raids"
             .. (record.bench > 0 and ", " .. record.bench .. " on the bench" or "")
@@ -81,15 +94,16 @@ local function DrawSheet(person, average)
     sheet.history:Style(true, detail == "history", detail ~= "history")
 
     local raid, member = Tonight(person.name)
-    local may = raid ~= nil and ns.Can("raid") and not ns.Member(person.name)
+    local may = raid ~= nil and ns.Can("raid") and not person.merc and not ns.Member(person.name)
     local benched, missing = member and member.bench or false, member and member.noShow or false
-    sheet.bench:SetShown(may and raid.state == "running" or false)
+    benched = ns.IsBenched(person.name)
+    sheet.bench:SetShown(ns.Can("raid") and (raid == nil or raid.state ~= "review"))
     sheet.bench.label:SetText(benched and "Off the bench" or "Bench")
     sheet.bench:Style(true, benched, not benched)
     sheet.noShow:SetShown(may and (member == nil or missing) or false)
     sheet.noShow.label:SetText("No-show")
     sheet.noShow:Style(true, missing, not missing)
-    sheet.give:SetShown(ns.Can("dkp"))
+    sheet.give:SetShown(ns.Can("dkp") and not person.merc)
 end
 
 local function Draw()
@@ -104,25 +118,25 @@ local function Draw()
         row:SetShown(person ~= nil)
         row.person = person and person.name
         if person then
-            row:SetPerson(person.name, person.class, false)
+            row:SetPerson(person.name, person.class, person.merc)
             local _, member = Tonight(person.name)
-            row.note:SetText(member and member.bench and "On the bench tonight" or member and member.noShow and "Didn't show up tonight"
-                or (person.title or "") .. (person.online and "" or ", offline"))
+            row.note:SetText(ns.IsBenched(person.name) and (member and "On the bench tonight" or "On the bench next raid") or member and member.noShow and "Didn't show up tonight"
+                or person.label .. (person.online and "" or ", offline"))
             local record = person.record
-            row.cells.dkp:SetText(person.dkp)
+            row.cells.dkp:SetText(person.merc and "-" or person.dkp)
             row.cells.share:SetText(record.held > 0 and math.floor(record.share * 100 + 0.5) .. "%" or "-")
-            row.cells.items:SetText(record.items)
-            row.cells.mod:SetText(record.new and "New" or Signed(record.mod))
+            row.cells.items:SetText(person.merc and "-" or record.items)
+            row.cells.mod:SetText(person.merc and "-" or record.new and "New" or Signed(record.mod))
             row.cells.mod:SetTextColor(unpack(record.new and ns.DIM or Tone(record.mod)))
             row:SetAlpha(person.online and 1 or 0.6)
             if person.name == picked then row.Outline(0.94, 0.72, 0.24, 1) else row.Outline(0.36, 0.27, 0.12, 1) end
         end
     end
     for key, head in pairs(heads) do head.text:SetTextColor(unpack(key == sortBy and { 1, 0.91, 0.69 } or ns.GOLD)) end
-    window.empty:SetText(#list > 0 and "" or wanted ~= "" and "Nobody by that name." or view == "group" and "Nobody from the guild is in your group."
+    window.empty:SetText(#list > 0 and "" or wanted ~= "" and "Nobody by that name." or view == "group" and "You're not in a group." or view == "merc" and "No mercs yet. They show up here once they've been in your group." or view ~= "all" and "Nobody with that rank."
         or IsInGuild() and "Loading the guild..." or "You're not in a guild. Try it with /pact dev.")
     window.more:SetText(#list > ROWS and (offset + 1) .. " to " .. math.min(#list, offset + ROWS) .. " of " .. #list .. ". Scroll for more." or "")
-    window.subtitle:SetText(ns.testing and "Practice, only you see this" or "Attendance and items: the last " .. ns.WeeksText())
+    window.subtitle:SetText(ns.testing and ns.TestText() or "Attendance and items: the last " .. ns.WeeksText())
     DrawSheet(chosen, average)
 end
 
@@ -193,15 +207,12 @@ local function BuildSheet()
     sheet.none = ns.Text(inside, 16, ns.INK)
     sheet.none:SetPoint("TOP", 0, -300)
 
-    local function Class()
-        for _, person in ipairs(ns.People()) do if person.name == picked then return person.class end end
-    end
+    local function Class() return sheet.person and sheet.person.class end
     sheet.bench = ns.Button(inside, 172, "", nil, function()
-        local _, member = Tonight(picked)
-        ns.SetBench(picked, Class(), not (member and member.bench))
+        ns.SetBench(picked, Class(), not ns.IsBenched(picked))
     end)
     sheet.bench:SetPoint("BOTTOMLEFT", 28, 88)
-    sheet.bench.tip = "Ready to raid, but there was no room. They earn DKP for the time they wait."
+    sheet.bench.tip = "Ready to raid, but sitting out. They earn DKP for the time they wait. Before a raid, this puts them on the bench from the start."
     sheet.noShow = ns.Button(inside, 158, "", nil, function()
         local _, member = Tonight(picked)
         ns.SetNoShow(picked, Class(), not (member and member.noShow))
@@ -222,20 +233,23 @@ function ns.CreateRosterWindow()
         end,
     }
     window = ns.Window("LootPactRoster", "The guild")
-    window.Where = function() return view, view == "group" and "In the raid" or "Everyone" end
+    window.Where = function()  return view, NAMES[view] end
     window.GoTo = function(name) if tabs[name] then view, offset = name, 0 end end
-    for index, info in ipairs({ { "all", 170, "Everyone" }, { "group", 190, "In the raid" } }) do
-        tabs[info[1]] = ns.Button(window, info[2], info[3], nil, function()
+    local x = LEFT
+    for _, info in ipairs({ { "all", 130 }, { "group", 112 }, { "raider", 116 }, { "trial", 104 }, { "alt", 86 }, { "merc", 104 } }) do
+        tabs[info[1]] = ns.Button(window, info[2], NAMES[info[1]], nil, function()
             view, offset = info[1], 0
             ns.Changed()
         end)
-        tabs[info[1]]:SetPoint("TOPLEFT", index == 1 and LEFT or LEFT + 180, -122)
+        tabs[info[1]]:SetPoint("TOPLEFT", x, -122)
+        tabs[info[1]].tip = TIPS[info[1]]
+        x = x + info[2] + 5
     end
-    local search = ns.InputBox(window, 240, 36, "Search a name", function(text)
+    local search = ns.InputBox(window, 146, 36, "Search a name", function(text)
         wanted, offset = text:lower(), 0
         Draw()
     end)
-    search:SetPoint("TOPLEFT", LEFT + WIDTH - 240, -132)
+    search:SetPoint("TOPLEFT", LEFT + WIDTH - 146, -132)
     window.search = search
 
     local panel = ns.Panel(window, WIDTH, 536)

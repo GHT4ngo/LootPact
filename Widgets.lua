@@ -319,10 +319,25 @@ function ns.Window(name, title)
     update:SetScript("OnLeave", function() GameTooltip:Hide() end)
     update:SetScript("OnClick", function() ns.ShowUpdate() end)
     ns.Watch(function()
-        update:SetShown(ns.newest ~= nil)
+        update:SetShown(ns.newest ~= nil and not ns.live)
         news:SetText("Update: " .. (ns.newest or "") .. " is out")
     end)
     update:Hide()
+
+    -- In the same place during a test with others: the way out.
+    local leave = CreateFrame("Button", nil, window)
+    leave:SetSize(130, 28)
+    leave:SetPoint("TOPRIGHT", -100, ns.asylum and -62 or -86)
+    ns.Fill(leave, "BACKGROUND", 0.55, 0.1, 0.06, 0.96):SetAllPoints()
+    ns.Border(leave, 1, 1, 0.75, 0.3)
+    local way = ns.Text(leave, 15, { 1, 0.92, 0.7 })
+    way:SetPoint("CENTER")
+    leave:SetScript("OnClick", function() ns.StopTest() end)
+    ns.Watch(function()
+        leave:SetShown(ns.live ~= nil)
+        way:SetText(ns.IsHost() and "End the test" or "Leave test")
+    end)
+    leave:Hide()
 
     -- On every page: tell the developer about exactly this place.
     window.pageTitle = title

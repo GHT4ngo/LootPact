@@ -52,22 +52,51 @@ end
 
 --- Start practising. Returns false if there is something real going on.
 local function Begin()
+    if ns.live and not ns.IsHost() then
+        ns.Print("Only " .. ns.live.host .. " can use the test tools in this test.")
+        return false
+    end
     if ns.testing then return true end
     if ns.round and ns.round.state ~= "done" then
         ns.Print("There is a real roll going on. Try again after it.")
         return false
     end
-    ns.testing, ns.testWins, ns.testAccepted = true, {}, {}
-    ns.testRole = 3
-    ns.testStore = { book = { streams = {}, outbox = {} }, raids = {}, shift = 0 }
-    ns.round, ns.loot, ns.pretend, ns.asked, ns.declined, ns.posted = nil, {}, {}, {}, {}, false
+    ns.BeginTest()
     ns.Print("Practice mode. Only you see this, and nothing is saved.")
     return true
 end
 
+--- Settings that live in your own file. They are put back after a test, also if
+--- the game was closed in the middle of it.
+local MINE = { "penalty", "seconds", "reserved", "prices" }
+local function Copy(value) return type(value) == "table" and CopyTable(value) or value end
+function ns.RestoreSettings()
+    if not ns.db.before then return end
+    for _, key in ipairs(MINE) do ns.db[key] = ns.db.before[key] end
+    ns.db.before = nil
+end
+
+local offer
+--- From here on nothing is real, alone or with others.
+function ns.BeginTest()
+    ns.testing, ns.testWins, ns.testAccepted = true, {}, {}
+    ns.testRole = ns.Solo() and 3 or nil
+    ns.db.before = {}
+    for _, key in ipairs(MINE) do ns.db.before[key] = Copy(ns.db[key]) end
+    offer, ns.offer = ns.offer, nil
+    ns.testStore = { book = { streams = {}, outbox = {} }, raids = {}, shift = 0 }
+    ns.round, ns.loot, ns.pretend, ns.asked, ns.declined, ns.posted = nil, {}, {}, {}, {}, false
+end
+
+--- For tools that only make sense with a pretend raid.
+local function OnlyAlone(text)
+    if ns.live then ns.Print(text) end
+    return not ns.live
+end
+
 --- Fill the raid: 10 people, then 20, then 40, then 10 again.
 function ns.FillRaid()
-    if not Begin() then return end
+    if not Begin() or not OnlyAlone("You are testing with real people, so nobody pretend joins.") then return end
     local size = SIZES[1]
     for _, option in ipairs(SIZES) do
         if #ns.pretend + 1 < option then size = option break end
@@ -147,24 +176,40 @@ function ns.StartPretending()
 end
 
 function ns.EveryoneRolls()
+    if not OnlyAlone("They are real people, so they roll themselves.") then return end
     local round = ns.round
     if not ns.testing or not round or round.state ~= "rolling" then return end
     for _, person in ipairs(ns.pretend) do Act(person, round) end
 end
 
---- Two raiders without loot tonight both get 100 on best in slot.
-function ns.ForceTie()
-    local round, found = ns.round, 0
-    if not ns.testing or not round or round.state ~= "rolling" or round.tied then return end
-    for _, person in ipairs(ns.pretend) do
-        if found < 2 and (round.counts[person.name] or 0) == 0 then
-            found = found + 1
-            round.passed[person.name] = nil
-            round.rolls[person.name] = { roll = 100, tier = 1 }
-            round.gear[person.name] = ns.MyGear(round.link)
-        end
+--- These two rolled 100 on best in slot, on everybody's screen.
+function ns.SetTie(names)
+    local round = ns.round
+    if not ns.testing or not round or round.state ~= "rolling" then return end
+    for _, name in ipairs(names) do
+        round.passed[name] = nil
+        round.rolls[name] = { roll = 100, tier = 1 }
+        round.gear[name] = round.gear[name] or (ns.Solo() and ns.MyGear(round.link)) or nil
     end
     ns.Changed()
+end
+
+--- Two raiders without loot tonight both get 100.
+function ns.ForceTie()
+    local round, names = ns.round, {}
+    if not ns.testing or not round or round.state ~= "rolling" or round.tied then return end
+    if ns.live and not ns.IsHost() then return end
+    for _, person in ipairs(ns.live and ns.Group() or ns.pretend) do
+        if #names < 2 and (round.counts[person.name] or 0) == 0 and (round.history[person.name] or 0) == 0 and not (round.debt and round.debt.who[person.name]) then
+            table.insert(names, person.name)
+        end
+    end
+    if #names < 2 then return ns.Print("It takes two people who start equal: no loot tonight, no bonus and no debt.") end
+    ns.SetTie(names)
+    if ns.live then
+        ns.Send("SAME", round.id, names[1], names[2])
+        ns.Print(names[1] .. " and " .. names[2] .. " both have 100 now. When time is up they roll again.")
+    end
 end
 
 --- Pretend raiders answer the ready check. Every seventh says no.
@@ -179,9 +224,12 @@ end
 
 function ns.StopTest()
     if not ns.testing then return end
+    ns.EndLive()
     ns.testing, ns.testWins, ns.testAccepted, ns.testStore, ns.testRole = nil, nil, nil, nil, nil
+    ns.RestoreSettings()
+    ns.offer, offer = offer, nil
     ns.round, ns.loot, ns.pretend, ns.asked, ns.declined, ns.posted = nil, {}, {}, {}, {}, false
-    ns.Print("Practice is over. Everything pretend is gone.")
+    ns.Print("The test is over, and everything in it is gone.")
     ns.Changed()
 end
 
@@ -190,7 +238,7 @@ end
 --- Make sure there is a pretend raid with the clock running.
 local function Running()
     if not Begin() then return false end
-    if #ns.pretend == 0 then ns.FillRaid() end
+    if not ns.live and #ns.pretend == 0 then ns.FillRaid() end
     local raid = ns.testStore.raid
     if raid and raid.state == "review" then
         ns.Print("This raid has ended. Approve the points first.")
@@ -203,7 +251,7 @@ end
 --- Move the clock. People who join after this are late.
 function ns.SkipTime(seconds)
     if not Running() then return end
-    ns.testStore.shift = ns.testStore.shift + seconds
+    ns.ShiftTime(seconds)
     ns.SampleRaid()
     ns.Changed()
 end
@@ -214,7 +262,7 @@ function ns.SkipWeek()
     local raid = ns.testStore.raid
     if raid and raid.state ~= "approved" then return ns.Print("End the raid and approve the points first. Then a week can pass.") end
     if not ns.State().anchor then return ns.Print("Nobody has any DKP yet. Approve a raid or stock the shop first.") end
-    ns.testStore.shift = ns.testStore.shift + 7 * 24 * 3600
+    ns.ShiftTime(7 * 24 * 3600)
     ns.ApplyDecay()
     ns.Print("A week later: everyone's DKP shrank by " .. ns.Weights().decay .. "%.")
     ns.OpenPage("LootPactRaid")
@@ -227,15 +275,15 @@ function ns.PretendBoss(killed)
     ns.SkipTime(math.random(8, 12) * 60)
     local length = math.random(150, 330)
     local fight = { name = "Practice boss", there = {}, buffs = {}, deaths = {} }
-    for _, person in ipairs(ns.PretendGroup()) do
-        fight.there[person.name] = true
+    for _, person in ipairs(ns.Group()) do
+        fight.there[person.name] = not ns.IsBenched(person.name)
         fight.buffs[person.name] = { flask = math.random() < 0.7, elixir = math.random() < 0.85, boost = math.random() < 0.5, names = {} }
         fight.deaths[person.name] = (not killed or math.random() < 0.15) and 1 or 0
     end
     local record = ns.CountPull(fight, killed)
     local HEALER = { PRIEST = true, DRUID = true, PALADIN = true }
     local people = {}
-    for _, person in ipairs(ns.PretendGroup()) do
+    for _, person in ipairs(ns.Group()) do
         local heals, tank = HEALER[person.class], person.class == "WARRIOR" and math.random() < 0.4
         people[person.name] = {
             damage = (heals and math.random(5, 40) or math.random(180, 420)) * length,
@@ -262,7 +310,7 @@ local GOODS = {
 --- Fill the shelves and give everyone some DKP to spend.
 function ns.StockShop()
     if not Begin() then return end
-    if #ns.pretend == 0 then ns.FillRaid() end
+    if not ns.live and #ns.pretend == 0 then ns.FillRaid() end
     local added = 0
     for _, g in ipairs(GOODS) do
         if C_Item.DoesItemExistByID(g[1]) then
@@ -270,7 +318,7 @@ function ns.StockShop()
             added = added + 1
         end
     end
-    for _, person in ipairs(ns.PretendGroup()) do ns.Write("D", ns.Full(person.name), 100, "Practice") end
+    for _, person in ipairs(ns.Group()) do ns.Write("D", ns.Full(person.name), 100, "Practice") end
     ns.Print("The shop has " .. added .. " items, and everyone got 100 DKP.")
     ns.OpenPage("LootPactShop")
     ns.Changed()
@@ -278,7 +326,7 @@ end
 
 --- Three pretend members buy or sell something.
 function ns.PretendOrders()
-    if not Begin() then return end
+    if not Begin() or not OnlyAlone("They are real people, so they can order something themselves in the shop.") then return end
     if not next(ns.State().items) then ns.StockShop() end
     local goods = ns.Goods()
     for _ = 1, #goods > 0 and 3 or 0 do
@@ -299,11 +347,15 @@ function ns.PastRaids()
     if not Begin() then return end
     local raid = ns.testStore.raid
     if raid and raid.state ~= "approved" then return ns.Print("End the raid and approve the points first.") end
-    if #ns.pretend == 0 then ns.FillRaid() end
+    if not ns.live and #ns.pretend == 0 then ns.FillRaid() end
     local items = {}
     for _, id in ipairs(LOOT) do if C_Item.DoesItemExistByID(id) then table.insert(items, id) end end
     local people = {}
-    for _, person in ipairs(ns.People()) do table.insert(people, person.name) end
+    if ns.live then
+        for _, person in ipairs(ns.Group()) do if not person.merc then table.insert(people, person.name) end end
+    else
+        for _, person in ipairs(ns.People()) do table.insert(people, person.name) end
+    end
     for night = 1, 8 do
         ns.ApplyDecay()
         local started, earned, here = ns.Now(), {}, {}
@@ -325,7 +377,7 @@ function ns.PastRaids()
         for _ = 1, #items > 0 and 3 or 0 do
             ns.Write("D", people[math.random(#people)], -math.random(6, 18) * 5, "Loot item:" .. items[math.random(#items)], 1)
         end
-        ns.testStore.shift = ns.testStore.shift + 3 * 24 * 3600
+        ns.ShiftTime(3 * 24 * 3600)
     end
     ns.Print("Eight raids went by. Look at everyone's record, and at what it does to the rolls.")
     ns.OpenRoster()
@@ -335,7 +387,7 @@ end
 --- Something on every best in slot list of a few classes.
 function ns.FillLists()
     if not Begin() then return end
-    if #ns.pretend == 0 then ns.FillRaid() end
+    if not ns.live and #ns.pretend == 0 then ns.FillRaid() end
     for _, id in ipairs(LOOT) do
         local place = C_Item.DoesItemExistByID(id) and ns.PlaceOf(id)
         if place then
@@ -356,6 +408,7 @@ end
 
 --- Two pretend members wait on the bench, and a third never came.
 function ns.PretendBench()
+    if not OnlyAlone("Bench real people on the raid page: every name there has a Bench button.") then return end
     if not Running() then return end
     for index, person in ipairs(ns.PretendOutside()) do
         if index <= 2 then ns.SetBench(person.name, person.class, true)
@@ -368,7 +421,7 @@ end
 --- See the addon as another rank would: Leader, Officer, Helper, Member.
 function ns.NextRole()
     if not Begin() then return end
-    ns.testRole = (ns.testRole + 3) % 4
+    ns.testRole = ((ns.testRole or 3) + 3) % 4
     ns.Print("You now see what a " .. ns.RANKS[ns.testRole] .. " sees.")
     ns.Changed()
 end
@@ -376,7 +429,7 @@ end
 --- /pact test: everything at once.
 function ns.StartTest()
     if not Begin() then return end
-    if #ns.pretend == 0 then ns.FillRaid() end
+    if not ns.live and #ns.pretend == 0 then ns.FillRaid() end
     if #ns.loot == 0 then ns.DropLoot() end
     bar:Show()
 end
@@ -385,12 +438,15 @@ local function Draw()
     if not bar:IsShown() then return end
     local round = ns.round
     local rolling = ns.testing and round and round.state == "rolling" or false
-    bar.status:SetText(ns.testing and (#ns.pretend + 1) .. " in the raid, " .. #ns.loot .. " items waiting, "
+    bar.status:SetText(ns.testing and (ns.live and (ns.IsHost() and ns.TestersText() or ns.TestText()) or (#ns.pretend + 1) .. " in the raid") .. ", " .. #ns.loot .. " items waiting, "
         .. (ns.testStore.raid and ns.testStore.raid.state == "running" and ns.Clock(ns.testStore.raid.seconds) .. " on the clock" or "clock not running")
         or "Nothing pretend yet. Press any button to begin.")
     buttons.roll:Style(rolling and #ns.pretend > 0)
-    buttons.tie:Style(rolling and not round.tied and #ns.pretend > 3)
-    buttons.as.label:SetText("As " .. ns.RANKS[ns.testing and ns.testRole or 3])
+    buttons.tie:Style(rolling and not round.tied and (ns.live and ns.IsHost() or #ns.pretend > 3) or false)
+    buttons.live.label:SetText(ns.IsHost() and "Invite again" or "Test with group")
+    buttons.live:Style(IsInGroup() and (not ns.live or ns.IsHost()) or false)
+    for _, name in ipairs({ "fill", "orders", "bench" }) do buttons[name]:Style(not ns.live) end
+    buttons.as.label:SetText("As " .. ns.RANKS[ns.testRole or 3])
     buttons.stop:Style(ns.testing or false, false, true)
 end
 
@@ -422,13 +478,14 @@ function ns.CreatePracticeBar()
             { "past", 160, "Past raids", nil, ns.PastRaids },
             { "lists", 146, "Fill lists", nil, ns.FillLists },
         }, {
-            { "kill", 190, "Kill boss", "dragon", function() ns.PretendBoss(true) end },
-            { "wipe", 140, "Wipe", "skull", function() ns.PretendBoss(false) end },
-            { "half", 170, "+30 min", "hourglass", function() ns.SkipTime(1800) end },
-            { "week", 140, "+1 week", nil, ns.SkipWeek },
-            { "bench", 130, "Bench 2", nil, ns.PretendBench },
-            { "as", 230, "As Leader", nil, ns.NextRole },
-            { "stop", 160, "Stop test", nil, ns.StopTest },
+            { "live", 236, "Test with group", nil, ns.StartLive },
+            { "kill", 160, "Kill boss", "dragon", function() ns.PretendBoss(true) end },
+            { "wipe", 124, "Wipe", "skull", function() ns.PretendBoss(false) end },
+            { "half", 154, "+30 min", "hourglass", function() ns.SkipTime(1800) end },
+            { "week", 120, "+1 week", nil, ns.SkipWeek },
+            { "bench", 120, "Bench 2", nil, ns.PretendBench },
+            { "as", 170, "As Leader", nil, ns.NextRole },
+            { "stop", 140, "Stop test", nil, ns.StopTest },
         },
     }) do
         local x = 14
@@ -436,7 +493,8 @@ function ns.CreatePracticeBar()
             local button = ns.Button(bar, info[2], info[3], info[4], function() info[5]() end)
             button:SetPoint("TOPLEFT", x, -38 - (row - 1) * 62)
             buttons[info[1]] = button
-            x = x + info[2] + (row == 1 and 11 or 14)
+            if info[1] == "live" then button.tip = "Everyone in your group who has this addon is asked to join. They roll, buy and get DKP like in a real raid, but all of it is gone when you press Stop test." end
+            x = x + info[2] + 11
         end
     end
 

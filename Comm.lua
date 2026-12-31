@@ -7,6 +7,7 @@ local PREFIX = "LootPact"
 local LOCKED, THROTTLED, CHANNEL_THROTTLED = 11, 3, 8
 
 local queue, receivers = {}, {}
+ns.queue = queue
 ns.users = {}   -- [name] = version, for everyone seen with the addon
 
 --- Versions ------------------------------------------------------------------------
@@ -49,11 +50,16 @@ end
 
 --- Send fields to every LootPact user in the group.
 function ns.Send(...)
-    if ns.testing or not Channel() then return end
+    if not Channel() or ns.Solo() then return end
+    -- A test with others has its own channel. Which addons you have is always true.
+    if ns.live and ... ~= "HELLO" and ... ~= "HERE" then return table.insert(queue, ns.LiveMessage(...)) end
     table.insert(queue, { addon = table.concat({ ... }, "\t") })
 end
 
 function ns.Receive(kind, fn) receivers[kind] = fn end
+function ns.Dispatch(kind, sender, fields)
+    if receivers[kind] then receivers[kind](sender, unpack(fields)) end
+end
 
 --- Practice: show a line as it would look to everyone in the raid.
 function ns.Preview(text, warning)
@@ -66,7 +72,9 @@ end
 
 --- Write in group chat. With a warning, it's shown across the screen.
 function ns.Say(text, warning)
-    if ns.testing then return ns.Preview(text, warning) end
+    if ns.Solo() then return ns.Preview(text, warning) end
+    -- Everyone in the group reads this, also those who aren't in the test.
+    if ns.live and #text <= 248 then text = "[Test] " .. text end
     if not Channel() then return ns.Print(text) end
     table.insert(queue, { chat = text, warning = warning })
 end
@@ -77,7 +85,7 @@ local function SendNext()
     if message.addon then
         local channel = Channel()
         if channel then
-            local result = C_ChatInfo.SendAddonMessage(PREFIX, message.addon, channel)
+            local result = C_ChatInfo.SendAddonMessage(message.prefix or PREFIX, message.addon, channel)
             if result == LOCKED or result == THROTTLED or result == CHANNEL_THROTTLED then return false end
         end
     else
@@ -101,9 +109,8 @@ function ns.StartComm()
         local fields = { strsplit("\t", text) }
         -- Something real is starting, so practice is over.
         if fields[1] == "START" or fields[1] == "PACT" then ns.StopTest() end
-        if ns.testing then return end
-        local fn = receivers[table.remove(fields, 1)]
-        if fn then fn(sender, unpack(fields)) end
+        if ns.testing and fields[1] ~= "HELLO" and fields[1] ~= "HERE" then return end
+        ns.Dispatch(table.remove(fields, 1), sender, fields)
     end)
     -- About four messages a second keeps us well clear of the game's limit.
     C_Timer.NewTicker(0.25, function()

@@ -41,7 +41,7 @@ local function Draw()
         row:SetShown(member ~= nil)
         if member then
             row:SetPerson(member.name, member.class, member.merc)
-            local has = ns.users[member.name] or member.name == ns.Me() or (ns.testing and not member.merc)
+            local has = ns.users[member.name] or member.name == ns.Me() or (ns.Solo() and not member.merc)
             local no = ns.declined[member.name] and not member.yes
             row.note:SetText(not member.online and "Offline" or member.name == ns.Me() and "You"
                 or ns.Older(ns.users[member.name] or ns.VERSION, ns.newest or ns.VERSION) and "Old version, " .. ns.users[member.name]
@@ -59,7 +59,7 @@ local function Draw()
     local mine = ns.HasAccepted(ns.Me())
     window.agree:Style(not mine, mine)
     window.agree.label:SetText(mine and "Accepted" or "I accept")
-    window.subtitle:SetText(ns.testing and "Practice, only you see this" or IsInGroup() and "Agree before the first pull" or "Join a group to use it, or try /pact test")
+    window.subtitle:SetText(ns.testing and ns.TestText() or IsInGroup() and "Agree before the first pull" or "Join a group to use it, or try /pact test")
 end
 
 function ns.CreatePactWindow()

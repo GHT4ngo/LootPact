@@ -105,7 +105,7 @@ local function Draw()
         end
         if cell.place == picked then cell.Outline(0.94, 0.72, 0.24, 1) else cell.Outline(0.36, 0.27, 0.12, 1) end
     end
-    window.subtitle:SetText(ns.testing and "Practice, only you see this" or filled == 0 and "This list is empty"
+    window.subtitle:SetText(ns.testing and ns.TestText() or filled == 0 and "This list is empty"
         or Mine() and "You wear the best item in " .. have .. " of " .. filled .. " slots" or "Best first")
     DrawSheet(editor)
 end

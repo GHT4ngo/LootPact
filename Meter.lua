@@ -108,7 +108,7 @@ end
 function ns.StartMeter()
     C_Timer.NewTicker(0.5, function()
         local job = waiting[1]
-        if not job or ns.testing or InCombatLockdown() then return end
+        if not job or ns.Solo() or InCombatLockdown() then return end
         local people, seconds, guids = FromGame(job)
         if people then
             LookForPotions(job, guids)

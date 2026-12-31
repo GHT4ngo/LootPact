@@ -273,7 +273,7 @@ function Draw()
     window.tabPicker:SetShown(view == "manage")
     window.tabValue:SetText(ns.ShopTab() == 0 and "Off" or ns.ShopTab())
     local counted = state.countedAt and "Vault counted " .. date("%d %b %H:%M", state.countedAt) .. " by " .. state.countedBy or "The vault hasn't been counted yet"
-    window.foot:SetText(view == "manage" and "" or ns.testing and "Practice, only you see this" or counted)
+    window.foot:SetText(view == "manage" and "" or ns.testing and ns.TestText() or counted)
 end
 
 --- Building ---------------------------------------------------------------------

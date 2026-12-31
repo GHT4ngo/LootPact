@@ -78,6 +78,11 @@ local function NewID()
 end
 
 local function Ask(id, ...)
+    if ns.live and not ns.IsHost() and not ns.Can("orders") then
+        ns.Send("ASK", id, ...)
+        ns.Sound("coins")
+        return true
+    end
     if ns.testing or ns.Can("orders") then
         local why = ns.Answer(ns.Me(), id, ...)
         if why then ns.Print(why .. ".") else ns.Sound("coins") end

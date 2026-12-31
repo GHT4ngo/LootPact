@@ -60,7 +60,7 @@ end
 --- Somebody rolled. Find out what they wear, one way or the other.
 function ns.WantGear(name)
     local round = ns.round
-    if ns.testing then return end
+    if ns.Solo() then return end
     if name == ns.Me() then
         local worn = Worn("player", round.link)
         round.gear[name] = worn

@@ -9,7 +9,7 @@ local window, sheet, tabs, views, boxes = nil, nil, {}, {}, {}
 local view, draft = "loot", {}
 
 -- Numbers that belong to you when you hand out loot. The rest are the guild's.
-local MINE = { penalty = true, seconds = true, priceScale = true, offspecPercent = true, reserved = true }
+local MINE = { penalty = true, seconds = true, reserved = true }
 
 local function Saved(key)
     if MINE[key] then return ns.db[key] end
@@ -96,25 +96,56 @@ end
 local function BuildLoot(page)
     Group(page, LEFT, -186, 410, 210, "dice", "Rolling", "Yours. Everyone sees them when you post the rules.", {
         { "Off per item won tonight", "penalty", 5, 0, 50 }, { "Seconds to roll", "seconds", 5, 10, 90 } })
-    Group(page, LEFT + 424, -186, 410, 210, "bag", "Prices", "What guild members pay in DKP when you hand out loot.", {
-        { "All prices", "priceScale", 10, 10, 300, "%" }, { "Off spec costs", "offspecPercent", 5, 0, 100, "%" } })
-    local panel = Group(page, LEFT, -408, 834, 126, "seal", "Kept by the guild")
-    local box = ns.InputBox(panel, 796, 36, "Nothing. Write what isn't rolled for, like recipes", function(text) if page.kept:HasFocus() then Change("reserved", text) end end)
+    local panel = Group(page, LEFT + 424, -186, 410, 210, "seal", "Kept by the guild", "What isn't rolled for. It is in the rules you post.")
+    local box = ns.InputBox(panel, 372, 36, "Nothing. Write for example recipes", function(text) if page.kept:HasFocus() then Change("reserved", text) end end)
     box:SetMaxLetters(150)
-    box:SetPoint("TOPLEFT", 20, -66)
+    box:SetPoint("TOPLEFT", 19, -104)
     page.kept = box
     table.insert(boxes, box)
     box.Update = function() if not box:HasFocus() and box:GetText() ~= Value("reserved") then box:SetText(Value("reserved")) end end
 end
 
 local function ShowLoot()
-    local scale, percent = Value("priceScale"), Value("offspecPercent")
-    local lines = {}
-    for _, item in ipairs({ { "Epic two-hander", "INVTYPE_2HWEAPON", 4 }, { "Epic chest", "INVTYPE_CHEST", 4 }, { "Epic ring", "INVTYPE_FINGER", 4 }, { "Rare chest", "INVTYPE_CHEST", 3 } }) do
-        table.insert(lines, { item[1], ns.CalculatePrice(66, item[3], item[2], scale) .. " DKP" })
+    local lines, off = {}, Value("penalty")
+    for won, label in ipairs({ "Nothing won tonight", "1 item won tonight", "2 items won tonight", "3 items won tonight" }) do
+        table.insert(lines, { label, won == 1 and "84" or "84 - " .. off * (won - 1) .. " = " .. 84 - off * (won - 1) })
     end
-    table.insert(lines, { "Epic chest, off spec", ns.PriceFor(ns.CalculatePrice(66, 4, "INVTYPE_CHEST", scale), 3, percent) .. " DKP" })
-    return "What things cost", lines, "Item level 66. You can also set one item's price yourself with /pact price."
+    return "Someone rolls 84", lines, "Off spec wins don't count.\n\nEveryone has " .. Value("seconds") .. " seconds to roll. If the best rolls are the same, those players roll again."
+end
+
+--- Prices -------------------------------------------------------------------------------
+
+local function BuildPrices(page)
+    local armour, weapons = {}, {}
+    for index, info in ipairs(ns.PRICE_SLOTS) do
+        table.insert(index <= 12 and armour or weapons, { info[2], info[1], 5, 0, 9999 })
+    end
+    Group(page, LEFT, -180, 410, 424, "helm", "Armour and jewellery", nil, armour, 30)
+    Group(page, LEFT + 424, -180, 410, 304, "best", "Weapons and the rest", nil, weapons, 30)
+    local usual = ns.Panel(page, 410, 82)
+    usual:SetPoint("TOPLEFT", LEFT, -612)
+    Field(usual, 20, -12, "Prices are for item level", "costLevel", 1, 1, 400)
+    Field(usual, 20, -44, "Doubles every, item levels", "costDouble", 1, 0, 100)
+    Group(page, LEFT + 424, -492, 410, 202, "bag", "For all items", nil, {
+        { "All prices", "priceScale", 10, 0, 500, "%" }, { "Off spec costs", "offspecPercent", 5, 0, 100, "%" }, { "Rare items cost", "costRare", 5, 0, 100, "%" } }, 40)
+end
+
+local function ShowPrices()
+    local w = Draft()
+    local level, lines = w.costLevel, {}
+    local function Line(label, itemLevel, quality, slot, tier)
+        local price = ns.PriceFor(ns.CalculatePrice(itemLevel, quality, slot, w), tier or 1, w.offspecPercent)
+        table.insert(lines, { label, price == 0 and "Free" or price .. " DKP" })
+    end
+    Line("Epic two-hander", level, 4, "INVTYPE_2HWEAPON")
+    Line("Epic trinket", level, 4, "INVTYPE_TRINKET")
+    Line("Epic chest", level, 4, "INVTYPE_CHEST")
+    Line("The same, off spec", level, 4, "INVTYPE_CHEST", 3)
+    Line("Rare chest", level, 3, "INVTYPE_CHEST")
+    for _, more in ipairs({ -8, 8, 16 }) do Line("Epic chest, item level " .. level + more, level + more, 4, "INVTYPE_CHEST") end
+    return "What things cost", lines, (w.costDouble == 0 and "Every item in a slot costs the same, whatever its item level."
+        or "Better items cost more. Write 0 at Doubles every to give each slot one fixed price.")
+        .. "\n\nOne item can have its own price with /pact price. Mercs pay nothing."
 end
 
 --- Debt ---------------------------------------------------------------------------------
@@ -217,14 +248,14 @@ local function ShowPoints()
     local lines = {}
     for _, line in ipairs(earned) do table.insert(lines, { line.label, (line.amount > 0 and "+" or "") .. line.amount }) end
     table.insert(lines, { "Total", total .. " DKP" })
-    local chest = ns.CalculatePrice(66, 4, "INVTYPE_CHEST", Value("priceScale"))
-    return "A normal raid night", lines, (total > 0 and ("An epic chest for %d DKP is %.1f raids."):format(chest, chest / total) or "")
+    local chest = Draft().costChest
+    return "A normal raid night", lines, (total > 0 and ("A chest for %d DKP is %.1f raids."):format(chest, chest / total) or "")
         .. " Mercs earn nothing and pay nothing."
 end
 
 --- The page -----------------------------------------------------------------------------
 
-local SHOW = { loot = ShowLoot, attendance = ShowAttendance, debt = ShowDebt, points = ShowPoints }
+local SHOW = { loot = ShowLoot, prices = ShowPrices, attendance = ShowAttendance, debt = ShowDebt, points = ShowPoints }
 
 local function Draw()
     if not window:IsShown() then return end
@@ -250,10 +281,10 @@ end
 
 function ns.CreatePointsWindow()
     window = ns.Window("LootPactPoints", "Settings")
-    window.Where = function() return view, ({ loot = "Loot", attendance = "Attendance", debt = "DKP debt", points = "Points" })[view] end
+    window.Where = function() return view, ({ loot = "Loot", prices = "Prices", attendance = "Attendance", debt = "DKP debt", points = "Points" })[view] end
     window.GoTo = function(name) if SHOW[name] then view = name end end
     local x = LEFT
-    for _, info in ipairs({ { "loot", 150, "Loot" }, { "debt", 170, "DKP debt" }, { "attendance", 190, "Attendance" }, { "points", 150, "Points" } }) do
+    for _, info in ipairs({ { "loot", 116, "Loot" }, { "prices", 140, "Prices" }, { "debt", 176, "DKP debt" }, { "attendance", 196, "Attendance" }, { "points", 140, "Points" } }) do
         tabs[info[1]] = ns.Button(window, info[2], info[3], nil, function()
             for _, box in ipairs(boxes) do box:ClearFocus() end
             view = info[1]
@@ -266,6 +297,7 @@ function ns.CreatePointsWindow()
         views[info[1]] = page
     end
     BuildLoot(views.loot)
+    BuildPrices(views.prices)
     BuildPoints(views.points)
     BuildAttendance(views.attendance)
     BuildDebt(views.debt)

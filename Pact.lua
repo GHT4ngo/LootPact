@@ -58,11 +58,11 @@ end
 --- Leader: the game's own ready check, which everyone gets with or without the
 --- addon. Ready means yes. Has to come straight from a click.
 function ns.AskEveryone()
-    if not ns.testing and not (UnitIsGroupLeader("player") or UnitIsGroupAssistant("player")) then
+    if not ns.Solo() and not (UnitIsGroupLeader("player") or UnitIsGroupAssistant("player")) then
         return ns.Print("Only the raid leader or an assistant can do a ready check. Ask to be made assistant.")
     end
     ns.pactCheck, ns.declined = GetTime() + 60, {}
-    if ns.testing then return ns.PretendAnswers() end
+    if ns.Solo() then return ns.PretendAnswers() end
     SendRules()
     C_PartyInfo.DoReadyCheck()
 end
@@ -111,7 +111,7 @@ function ns.StartPact()
     end
 
     ns.On("READY_CHECK_CONFIRM", function(unit, ready)
-        if ns.testing or GetTime() > ns.pactCheck then return end
+        if ns.Solo() or GetTime() > ns.pactCheck then return end
         for _, member in ipairs(ns.Group()) do
             if UnitIsUnit(member.unit, unit) then return ns.AnswerPact(member.name, ready) end
         end
@@ -127,7 +127,7 @@ function ns.StartPact()
         ns.Changed()
     end)
     ns.Receive("ACCEPT", function(sender, version)
-        ns.db.accepted[sender] = version
+        (ns.testAccepted or ns.db.accepted)[sender] = version
         ns.Changed()
     end)
 end

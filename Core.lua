@@ -2,7 +2,7 @@
 
 local ADDON, ns = ...
 
-ns.VERSION = "0.10.0"
+ns.VERSION = "0.11.0"
 ns.TITLE = "Sanitarium Raid Council"     -- the folder and saved settings are still called LootPact
 ns.HOME = "https://github.com/GHT4ngo/LootPact/releases"    -- where to download it
 ns.ART = "Interface\\AddOns\\LootPact\\Art\\"
@@ -11,8 +11,6 @@ ns.FONT = "Interface\\AddOns\\LootPact\\Fonts\\Cinzel-ExtraBold.ttf"
 ns.defaults = {
     penalty = 20,       -- taken off your rolls for each item won tonight
     seconds = 30,       -- time to roll
-    priceScale = 100,   -- percent; moves every price at once
-    offspecPercent = 25,-- what an off spec win costs, in percent of full price
     reserved = "Recipes and crafting materials",
     prices = {},        -- [itemID] = price set by an officer
     wins = {},          -- [name] = { { item, tier, price, time }, ... } tonight
@@ -130,7 +128,10 @@ end
 
 --- Everyone in your group as a list of { name, unit, class, merc, online }.
 function ns.Group()
-    if ns.testing then return ns.PretendGroup() end
+    if ns.Solo() then return ns.PretendGroup() end
+    return ns.RealGroup()
+end
+function ns.RealGroup()
     local list = {}
     local function Add(unit)
         local name = UnitFull(unit)
@@ -158,6 +159,7 @@ end
 
 --- Who runs the loot: the master looter if there is one, else the leader.
 function ns.Leader()
+    if ns.live then return ns.live.host end
     if ns.testing or not IsInGroup() then return ns.Me() end
     local method, party, raid = C_PartyInfo.GetLootMethod()
     if method == Enum.LootMethod.Masterlooter then
@@ -186,6 +188,8 @@ local function LoadSettings()
         end
     end
     ns.db = LootPactDB
+    -- The game was closed in the middle of a test: take back your own settings.
+    ns.RestoreSettings()
     for key, value in pairs(ns.POINT_DEFAULTS) do
         if ns.db.points[key] == nil then ns.db.points[key] = value end
     end
@@ -196,6 +200,10 @@ end
 
 --- Forget tonight's wins and who has accepted the rules.
 function ns.NewRaid(silent)
+    if ns.testing then
+        ns.testWins, ns.testAccepted = {}, {}
+        return ns.Changed()
+    end
     ns.db.wins, ns.db.accepted, ns.db.lastWin = {}, {}, nil
     if not silent then ns.Print("New raid. Nobody has won anything yet.") end
     ns.Changed()
@@ -205,6 +213,7 @@ ns.On("PLAYER_LOGIN", function()
     LoadSettings()
     ns.StartTheme()
     ns.StartComm()
+    ns.StartLiveTests()
     ns.StartGuild()
     ns.StartRolls()
     ns.StartPact()
@@ -250,6 +259,8 @@ local HELP = {
     "/pact version  -  which version you have, and whether there is a newer one",
     "/pact new  -  start a new raid: forgets tonight's wins",
     "/pact test  -  try it alone with pretend raiders; nothing is sent or saved",
+    "/pact test group  -  test with the real people in your group; nothing in it is real",
+    "/pact clear  -  guild master: wipe all DKP, raids, loot and orders before you go live",
     "/pact dev  -  show or hide the test tools",
 }
 
@@ -311,8 +322,14 @@ SlashCmdList.LOOTPACT = function(text)
         ns.Changed()
     elseif command == "new" then
         ns.NewRaid()
+    elseif command == "test" and rest == "group" then
+        ns.StartLive()
+    elseif command == "test" and rest == "stop" then
+        ns.StopTest()
     elseif command == "test" then
         ns.StartTest()
+    elseif command == "clear" then
+        ns.AskClear()
     elseif command == "dev" and rest == "page" then
         if ns.IsDev() then ns.TogglePage("LootPactDev") else ns.Print("That page is for the developer. Use the Feedback button on any page to reach them.") end
     elseif command == "dev" then
