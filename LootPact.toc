@@ -1,0 +1,37 @@
+## Interface: 16001
+## Title: |cffffd100Loot|r|cffd9482fPact|r
+## Notes: Fair loot for guilds and mercs. Everyone rolls in the open; the addon does the maths.
+## Author: Christofer
+## Version: 0.9.2
+## IconTexture: Interface\AddOns\LootPact\Art\seal
+## OptionalDeps: OneForAll
+## SavedVariables: LootPactDB
+
+Core.lua
+Rules.lua
+Points.lua
+Book.lua
+Ranks.lua
+Comm.lua
+Guild.lua
+Rolls.lua
+Pact.lua
+Gear.lua
+Raid.lua
+Roster.lua
+Lists.lua
+OneForAll.lua
+Shop.lua
+Feedback.lua
+Widgets.lua
+LootWindow.lua
+PactWindow.lua
+RaidWindow.lua
+PointsWindow.lua
+ShopWindow.lua
+RosterWindow.lua
+ListsWindow.lua
+AdminWindow.lua
+DevWindow.lua
+Practice.lua
+Minimap.lua

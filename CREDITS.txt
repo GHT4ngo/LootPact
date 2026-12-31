@@ -1,0 +1,8 @@
+Button symbols: game-icons.net and its contributors (including Lorc and
+Delapouite), licensed CC BY 3.0, https://creativecommons.org/licenses/by/3.0/
+Recoloured and embossed.
+
+Title font: Cinzel, Copyright the Cinzel Project Authors, SIL Open Font License
+1.1. See Fonts/OFL.txt.
+
+All other art and code is original to this addon.

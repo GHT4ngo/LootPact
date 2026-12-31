@@ -1,0 +1,140 @@
+-- The rules themselves: what things cost and who wins. Nothing here touches the
+-- screen or the network, and every player's addon comes to the same answer.
+
+local _, ns = ...
+
+-- Choices, best first. `max` is what you type: /roll 100, /roll 99, /roll 98.
+ns.CHOICES = {
+    { key = "best", name = "Best in slot", max = 100, colour = { 1, 0.72, 0.18 } },
+    { key = "upgrade", name = "Upgrade", max = 99, colour = { 0.45, 0.87, 0.33 } },
+    { key = "offspec", name = "Off spec", max = 98, colour = { 0.62, 0.73, 0.89 } },
+}
+
+--- Price ------------------------------------------------------------------
+
+-- How much of your power each slot carries, compared with a chest piece.
+local SLOT_WEIGHT = {
+    INVTYPE_2HWEAPON = 2,
+    INVTYPE_WEAPON = 1.25, INVTYPE_WEAPONMAINHAND = 1.5, INVTYPE_WEAPONOFFHAND = 0.75,
+    INVTYPE_SHIELD = 0.75, INVTYPE_HOLDABLE = 0.5,
+    INVTYPE_RANGED = 0.5, INVTYPE_RANGEDRIGHT = 0.5, INVTYPE_THROWN = 0.5, INVTYPE_RELIC = 0.5,
+    INVTYPE_HEAD = 1, INVTYPE_CHEST = 1, INVTYPE_ROBE = 1, INVTYPE_LEGS = 1,
+    INVTYPE_TRINKET = 1,
+    INVTYPE_SHOULDER = 0.75, INVTYPE_HAND = 0.75, INVTYPE_WAIST = 0.75, INVTYPE_FEET = 0.75,
+    INVTYPE_WRIST = 0.5, INVTYPE_NECK = 0.5, INVTYPE_CLOAK = 0.5, INVTYPE_FINGER = 0.5,
+}
+local QUALITY_WEIGHT = { [2] = 0.35, [3] = 0.6, [4] = 1, [5] = 2 }
+
+local CHEST_PRICE, CHEST_LEVEL = 90, 66  -- an epic level 66 chest: one raid night
+local DOUBLES_EVERY = 16                 -- item levels until the price has doubled
+
+--- What an item costs, to the nearest 5 DKP. Never less than 5.
+function ns.CalculatePrice(level, quality, slot, scale)
+    local price = CHEST_PRICE * 2 ^ ((level - CHEST_LEVEL) / DOUBLES_EVERY)
+        * (SLOT_WEIGHT[slot] or 1) * (QUALITY_WEIGHT[quality] or 0.2) * (scale or 100) / 100
+    return math.max(5, math.floor(price / 5 + 0.5) * 5)
+end
+
+--- Off spec wins are cheap: the item would otherwise be thrown away.
+function ns.PriceFor(price, tier)
+    if tier ~= 3 then return price end
+    return math.max(5, math.floor(price * ns.db.offspecPercent / 500 + 0.5) * 5)
+end
+
+--- Winning ----------------------------------------------------------------
+
+--- Turn "/roll 99" into choice 2. Nil if it isn't one of ours.
+function ns.TierFromRoll(low, high)
+    if low ~= 1 then return nil end
+    for tier, choice in ipairs(ns.CHOICES) do
+        if choice.max == high then return tier end
+    end
+end
+
+--- How many best in slot or upgrade items someone has won tonight.
+function ns.CountWins(wins)
+    local count = 0
+    for _, win in ipairs(wins or {}) do
+        if win.tier < 3 then count = count + 1 end
+    end
+    return count
+end
+
+--- Sort rolls into a standing. `rolls` is { [name] = { roll, tier, again } },
+--- `counts` is { [name] = items won tonight }, `history` what the guild's past
+--- raids do to each roll. Better choice first, then the highest total. A reroll
+--- only separates people who were level.
+function ns.Rank(rolls, counts, penalty, history)
+    local list = {}
+    for name, entry in pairs(rolls) do
+        local past, lost = history and history[name] or 0, (counts[name] or 0) * penalty
+        local change = past - lost
+        table.insert(list, {
+            name = name, tier = entry.tier, roll = entry.roll, change = change,
+            history = past, lost = lost, total = entry.roll + change, again = entry.again or 0, won = counts[name] or 0,
+        })
+    end
+    table.sort(list, function(a, b)
+        if a.tier ~= b.tier then return a.tier < b.tier end
+        if a.total ~= b.total then return a.total > b.total end
+        if a.again ~= b.again then return a.again > b.again end
+        return a.name < b.name
+    end)
+    return list
+end
+
+--- Names that share first place and must roll again, or nil.
+function ns.FindTie(standing)
+    local first, tied = standing[1], {}
+    for _, entry in ipairs(standing) do
+        if entry.tier == first.tier and entry.total == first.total and entry.again == first.again then
+            table.insert(tied, entry.name)
+        end
+    end
+    return #tied > 1 and tied or nil
+end
+
+--- Chat ------------------------------------------------------------------
+-- Plain chat that everyone can read, with or without the addon. {rt1} and the
+-- like turn into the game's raid icons on every player's screen. Each line has
+-- to fit in one message, and some item links are very long.
+
+ns.HOW_TO_ROLL = "Best in slot: /roll 100  -  Upgrade: /roll 99  -  Off spec: /roll 98"
+
+--- The rules. The first line is the headline.
+function ns.RuleLines(rules)
+    local lines = {
+        "{rt1} LOOT RULES TONIGHT {rt1}",
+        "{rt3} " .. ns.HOW_TO_ROLL,
+        "{rt3} Best in slot beats upgrade, upgrade beats off spec. No roll = pass. First roll counts. Time: " .. rules.seconds .. " sec.",
+        "{rt3} Each item you win tonight = " .. rules.penalty .. " off your next rolls. Same for guild and mercs. Off spec is free.",
+        "{rt3} Kept by the guild: " .. (rules.reserved ~= "" and rules.reserved or "nothing") .. ".",
+        "{rt4} A ready check comes next. READY = you accept the rules. You can also just write yes.",
+    }
+    if (rules.history or 0) > 0 then
+        table.insert(lines, 5, "{rt3} Past raids, guild members only: up to +" .. rules.history .. " if you raid a lot and win little, up to -"
+            .. rules.history .. " the other way. Mercs stay on 0.")
+    end
+    return lines
+end
+
+function ns.StartLines(link, seconds)
+    return "{rt1} " .. link .. " {rt1} ROLL NOW, " .. seconds .. " sec", ns.HOW_TO_ROLL
+end
+
+--- The best three with their sums, so anyone can check the maths.
+function ns.ResultLines(link, standing)
+    if #standing == 0 then return { "Nobody rolled for " .. link .. "." } end
+    local lines = { "Results for " .. link .. ":" }
+    for index = 1, math.min(3, #standing) do
+        local entry = standing[index]
+        local sum = tostring(entry.roll)
+        if entry.history ~= 0 then sum = sum .. (entry.history > 0 and " + " or " - ") .. math.abs(entry.history) .. " history" end
+        if entry.lost ~= 0 then sum = sum .. " - " .. entry.lost end
+        if entry.history ~= 0 or entry.lost ~= 0 then sum = sum .. " = " .. entry.total end
+        local again = entry.again > 0 and ", reroll " .. entry.again % 101 or ""
+        table.insert(lines, index .. ". " .. entry.name .. ": " .. sum .. again
+            .. " (" .. ns.CHOICES[entry.tier].name:lower() .. ")")
+    end
+    return lines
+end
