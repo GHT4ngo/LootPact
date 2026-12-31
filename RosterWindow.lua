@@ -297,12 +297,19 @@ function ns.CreateRosterWindow()
         picked = picked or ns.Me()
         Draw()
     end)
+    -- Only there when the raid page sent you here.
+    window.back = ns.Button(window, 330, "Back to " .. ns.SignName("LootPactRaid", "the raid"), "dragon", function() ns.OpenPage("LootPactRaid") end)
+    window.back:SetPoint("TOPLEFT", LEFT, -738)
+    window.back:Style(true, true)
+    window.back:Hide()
+    window:HookScript("OnHide", function() if not window:IsShown() then window.back:Hide() end end)
     ns.Watch(Draw)
     ns.On("GET_ITEM_INFO_RECEIVED", Draw)
 end
 
 --- The raid page sends you here to pick who is on the bench.
-function ns.OpenRoster()
+function ns.OpenRoster(fromRaid)
     view, offset = "all", 0
     ns.OpenPage("LootPactRoster")
+    window.back:SetShown(fromRaid or false)
 end

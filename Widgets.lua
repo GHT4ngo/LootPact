@@ -265,6 +265,8 @@ function ns.Window(name, title)
     window:SetFrameStrata("HIGH")
     window:SetToplevel(true)
     window:SetClampedToScreen(true)
+    -- The page tabs on the right side count too, or they could end up off the screen.
+    window:SetClampRectInsets(0, 54, 0, 0)
     window:EnableMouse(true)
     window:SetMovable(true)
     window:RegisterForDrag("LeftButton")

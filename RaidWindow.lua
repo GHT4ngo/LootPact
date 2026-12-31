@@ -408,7 +408,7 @@ function ns.CreateRaidWindow()
     window.group = ns.Button(window, 230, "", nil, function() ns.NextRaidGroup() end)
     window.group.tip = "Who this raid counts for. Everyone: missing it lowers your attendance. Group 1, 2 or 3: it only counts for people who usually raid with that group, and for those who help out. Click to change."
     window.group:SetPoint("TOPLEFT", LEFT + 404, -708)
-    window.bench = ns.Button(window, 290, "Bench and no-shows", nil, function() ns.OpenRoster() end)
+    window.bench = ns.Button(window, 290, "Bench and no-shows", nil, function() ns.OpenRoster(true) end)
     window.bench.tip = "Pick anyone in the guild: who waits for a place, or who never came. You can do it before the raid starts too."
     window.bench:SetPoint("TOPRIGHT", window, "TOPLEFT", LEFT + WIDTH - 302, -708)
     window.again = ns.Button(window, 220, "Check again", nil, ns.AskAddons)

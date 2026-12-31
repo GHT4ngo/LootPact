@@ -1,3 +1,8 @@
+## 0.11.1
+
+- Bench and no-shows on the raid page now has a button that takes you back.
+- The page tabs on the right side can no longer end up outside the screen.
+
 ## 0.11.0
 
 - Test with real people: `/pact dev`, then Test with group. Everyone who joins shares a test book, and all of it is gone when the test ends.

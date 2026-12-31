@@ -2,7 +2,7 @@
 ## Title: |cff8fe07aSanitarium|r Raid Council
 ## Notes: Fair loot for guilds and mercs. Everyone rolls in the open; the addon does the maths.
 ## Author: Christofer
-## Version: 0.11.0
+## Version: 0.11.1
 ## IconTexture: Interface\AddOns\LootPact\Art\seal
 ## OptionalDeps: OneForAll, Auctionator, Details
 ## SavedVariables: LootPactDB
