@@ -1,11 +1,14 @@
-# Pushing a tag like v0.9.1 builds the zip and publishes it under Releases,
-# where WowUp finds it.
+# Publishes a new version by itself. When code with a new version number in
+# LootPact.toc reaches main, this checks it, tags it, builds the zip and puts it
+# under Releases, where WowUp finds it. The same number is never published twice.
 name: Release
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
 permissions:
   contents: write
+concurrency:
+  group: release
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -13,6 +16,35 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: BigWigsMods/packager@v2
+      - name: Is this a new version?
+        id: version
+        run: |
+          version=$(sed -n 's/^## Version: *//p' LootPact.toc | tr -d '\r')
+          code=$(sed -n 's/^ns.VERSION = "\(.*\)".*/\1/p' Core.lua | tr -d '\r')
+          if [ -z "$version" ] || [ "$version" != "$code" ]; then
+            echo "::error::LootPact.toc says '$version' but Core.lua says '$code'"
+            exit 1
+          fi
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/v$version" > /dev/null; then
+            echo "v$version is already published."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check the code
+        if: steps.version.outputs.new == 'true'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq lua5.1
+          for file in *.lua; do luac5.1 -p "$file"; done
+          grep '\.lua' LootPact.toc | tr -d '\r' | while read -r file; do test -f "$file" || { echo "::error::$file is missing"; exit 1; }; done
+      - name: Tag it
+        if: steps.version.outputs.new == 'true'
+        run: |
+          git tag "${{ steps.version.outputs.tag }}"
+          git push origin "${{ steps.version.outputs.tag }}"
+      - name: Build and publish
+        if: steps.version.outputs.new == 'true'
+        uses: BigWigsMods/packager@v2
         env:
           GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
