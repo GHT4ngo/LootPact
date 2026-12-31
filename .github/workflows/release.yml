@@ -18,6 +18,8 @@ jobs:
           fetch-depth: 0
       - name: Is this a new version?
         id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           version=$(sed -n 's/^## Version: *//p' LootPact.toc | tr -d '\r')
           code=$(sed -n 's/^ns.VERSION = "\(.*\)".*/\1/p' Core.lua | tr -d '\r')
@@ -26,7 +28,7 @@ jobs:
             exit 1
           fi
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
-          if git rev-parse -q --verify "refs/tags/v$version" > /dev/null; then
+          if gh release view "v$version" > /dev/null 2>&1; then
             echo "v$version is already published."
             echo "new=false" >> "$GITHUB_OUTPUT"
           else
@@ -40,11 +42,23 @@ jobs:
           grep '\.lua' LootPact.toc | tr -d '\r' | while read -r file; do test -f "$file" || { echo "::error::$file is missing"; exit 1; }; done
       - name: Tag it
         if: steps.version.outputs.new == 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          git tag "${{ steps.version.outputs.tag }}"
-          git push origin "${{ steps.version.outputs.tag }}"
+          if ! git rev-parse -q --verify "refs/tags/$TAG" > /dev/null; then
+            git tag "$TAG"
+            git push origin "$TAG"
+          fi
+          git checkout -q "$TAG"
+      # The packager leaves tagged code to a run started by the tag, but GitHub
+      # starts none for a tag made here. So it is told that this is that run.
       - name: Build and publish
         if: steps.version.outputs.new == 'true'
-        uses: BigWigsMods/packager@v2
         env:
+          TAG: ${{ steps.version.outputs.tag }}
           GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone -q --depth 1 --branch v2 https://github.com/BigWigsMods/packager "$RUNNER_TEMP/packager"
+          GITHUB_REF="refs/tags/$TAG" GITHUB_REF_NAME="$TAG" GITHUB_REF_TYPE=tag "$RUNNER_TEMP/packager/release.sh"
+          gh release view "$TAG" > /dev/null || { echo "::error::$TAG was not published"; exit 1; }
