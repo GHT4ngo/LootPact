@@ -1,3 +1,7 @@
+## 0.11.3
+
+- New name: Asylum Raid Council. The folder is still called LootPact, so your settings stay.
+
 ## 0.11.2
 
 - Throw away a raid that shouldn't count, like a test. Nobody gets DKP or attendance for it. The button is on the raid page once the raid has ended.

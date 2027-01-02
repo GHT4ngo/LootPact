@@ -1,4 +1,4 @@
-# Sanitarium Raid Council
+# Asylum Raid Council
 
 Fair loot for guilds and mercs in World of Warcraft: Forever.
 

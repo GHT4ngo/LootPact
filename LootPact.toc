@@ -1,8 +1,8 @@
 ## Interface: 16001
-## Title: |cff8fe07aSanitarium|r Raid Council
+## Title: |cff8fe07aAsylum|r Raid Council
 ## Notes: Fair loot for guilds and mercs. Everyone rolls in the open; the addon does the maths.
 ## Author: Christofer
-## Version: 0.11.2
+## Version: 0.11.3
 ## IconTexture: Interface\AddOns\LootPact\Art\seal
 ## OptionalDeps: OneForAll, Auctionator, Details
 ## SavedVariables: LootPactDB
