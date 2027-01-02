@@ -184,6 +184,28 @@ function ns.EndRaid()
     ns.Changed()
 end
 
+--- A raid that shouldn't count: a test, or started by mistake. Nobody gets DKP
+--- or attendance for it. What was paid for loot has been written down already.
+function ns.ThrowAwayRaid()
+    local raid = ns.Store().raid
+    if not raid or raid.state ~= "review" or not ns.Need("raid") then return end
+    StaticPopupDialogs.LOOTPACT_THROWAWAY = StaticPopupDialogs.LOOTPACT_THROWAWAY or {
+        text = "Throw away this raid?\n\n%s\n\nNobody gets DKP or attendance for it, and it can't be brought back.%s",
+        button1 = "Throw away", button2 = CANCEL, timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+        OnAccept = function(_, which)
+            local store = ns.Store()
+            -- Only the raid that was asked about, and only if it's still waiting.
+            if store.raid ~= which or which.state ~= "review" then return end
+            store.raid = nil
+            ns.Sound("gateclose")
+            ns.Print("The raid is thrown away. Nobody got DKP for it.")
+            ns.Changed()
+        end,
+    }
+    StaticPopup_Show("LOOTPACT_THROWAWAY", raid.zone .. ", " .. date("%d %b %H:%M", raid.started),
+        #raid.loot > 0 and "\n\nDKP already paid for loot is not given back." or "", raid)
+end
+
 --- Pay out. Loot that hasn't been paid for yet is paid at the same time. Everything goes in the guild book.
 function ns.ApproveRaid()
     local store = ns.Store()

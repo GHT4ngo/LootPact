@@ -2,7 +2,7 @@
 
 local ADDON, ns = ...
 
-ns.VERSION = "0.11.1"
+ns.VERSION = "0.11.2"
 ns.TITLE = "Sanitarium Raid Council"     -- the folder and saved settings are still called LootPact
 ns.HOME = "https://github.com/GHT4ngo/LootPact/releases"    -- where to download it
 ns.ART = "Interface\\AddOns\\LootPact\\Art\\"

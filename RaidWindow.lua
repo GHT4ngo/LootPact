@@ -240,12 +240,14 @@ local function Draw()
     window.group:Style(true, false, true)
     window.group.label:SetText("For: " .. ns.GroupText(ns.RaidGroup()))
     window.bench:SetShown(leading and state ~= "old")
+    window.throw:SetShown(back == 0 and state == "review" and ns.Can("raid"))
+    window.throw:Style(true, false, true)
     window.bench:Style(true, false, true)
     window.again:SetShown(checking)
     window.again:Style(true, false, true)
     window.tell:SetShown(checking and ns.IsLeader())
     if checking then
-        for _, button in ipairs({ window.earlier, window.tonight, window.group, window.bench, window.main }) do button:Hide() end
+        for _, button in ipairs({ window.earlier, window.tonight, window.group, window.bench, window.main, window.throw }) do button:Hide() end
     else
         window.earlier:Show()
     end
@@ -408,6 +410,10 @@ function ns.CreateRaidWindow()
     window.group = ns.Button(window, 230, "", nil, function() ns.NextRaidGroup() end)
     window.group.tip = "Who this raid counts for. Everyone: missing it lowers your attendance. Group 1, 2 or 3: it only counts for people who usually raid with that group, and for those who help out. Click to change."
     window.group:SetPoint("TOPLEFT", LEFT + 404, -708)
+    -- In the same place as Latest, which is only there while you look at old raids.
+    window.throw = ns.Button(window, 166, "Throw away", nil, ns.ThrowAwayRaid)
+    window.throw.tip = "For a test, or a raid started by mistake. Nobody gets DKP or attendance for it. It asks first."
+    window.throw:SetPoint("TOPLEFT", LEFT + 229, -708)
     window.bench = ns.Button(window, 290, "Bench and no-shows", nil, function() ns.OpenRoster(true) end)
     window.bench.tip = "Pick anyone in the guild: who waits for a place, or who never came. You can do it before the raid starts too."
     window.bench:SetPoint("TOPRIGHT", window, "TOPLEFT", LEFT + WIDTH - 302, -708)

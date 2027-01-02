@@ -1,3 +1,7 @@
+## 0.11.2
+
+- Throw away a raid that shouldn't count, like a test. Nobody gets DKP or attendance for it. The button is on the raid page once the raid has ended.
+
 ## 0.11.1
 
 - Bench and no-shows on the raid page now has a button that takes you back.
